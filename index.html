@@ -1,0 +1,2540 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Laboratório 3D Interativo — Redes de Computadores</title>
+
+  <!-- Importmap para Three.js v0.160.0 e OrbitControls via jsDelivr CDN -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --bg-dark: #070b14;
+      --panel-bg: rgba(13, 20, 36, 0.88);
+      --panel-border: rgba(148, 163, 184, 0.18);
+      --card-bg: rgba(26, 36, 58, 0.72);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --purple: #a855f7;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      user-select: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+    }
+
+    #labels-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 2;
+      overflow: hidden;
+    }
+
+    .label-3d {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      background: rgba(10, 16, 30, 0.88);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #f1f5f9;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      backdrop-filter: blur(6px);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+      transition: opacity 0.12s ease;
+    }
+
+    .label-3d.badge-warn { border-color: rgba(245, 158, 11, 0.8); color: #fde68a; background: rgba(69, 26, 3, 0.9); }
+    .label-3d.badge-danger { border-color: rgba(239, 68, 68, 0.85); color: #fecaca; background: rgba(69, 10, 10, 0.92); }
+    .label-3d.badge-success { border-color: rgba(34, 197, 94, 0.8); color: #bbf7d0; background: rgba(5, 46, 22, 0.9); }
+    .label-3d.badge-purple { border-color: rgba(168, 85, 247, 0.8); color: #e9d5ff; background: rgba(59, 7, 100, 0.9); }
+
+    /* Tooltip Raycaster */
+    #tooltip {
+      position: fixed;
+      z-index: 40;
+      pointer-events: none;
+      display: none;
+      max-width: 270px;
+      background: rgba(10, 16, 30, 0.96);
+      border: 1px solid rgba(56, 189, 248, 0.6);
+      border-radius: 10px;
+      padding: 10px 12px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(12px);
+    }
+    #tooltip .tt-title { font-size: 13px; font-weight: 700; color: #38bdf8; margin-bottom: 2px; }
+    #tooltip .tt-role { font-size: 11px; font-weight: 600; color: #cbd5e1; margin-bottom: 4px; }
+    #tooltip .tt-desc { font-size: 11.5px; line-height: 1.4; color: #94a3b8; }
+
+    /* Botão recolher/expandir painel */
+    #toggle-panel-btn {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      z-index: 30;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      color: var(--text-main);
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      backdrop-filter: blur(12px);
+      transition: all 0.2s ease;
+    }
+    #toggle-panel-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* Painel Lateral Esquerdo */
+    #side-panel {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 410px;
+      max-width: 92vw;
+      height: 100vh;
+      z-index: 25;
+      background: var(--panel-bg);
+      border-right: 1px solid var(--panel-border);
+      backdrop-filter: blur(18px);
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      box-shadow: 12px 0 32px rgba(0, 0, 0, 0.5);
+    }
+    body.panel-collapsed #side-panel { transform: translateX(-100%); }
+
+    .panel-header {
+      padding: 14px 16px 12px 64px;
+      border-bottom: 1px solid var(--panel-border);
+    }
+    .brand-title {
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      background: linear-gradient(135deg, #38bdf8, #818cf8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .brand-sub { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+    .panel-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 16px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .panel-scroll::-webkit-scrollbar { width: 6px; }
+    .panel-scroll::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.28); border-radius: 99px; }
+
+    .section-label {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    /* Abas de Módulos */
+    .module-tabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+    .mod-tab {
+      background: rgba(30, 41, 59, 0.65);
+      border: 1px solid var(--panel-border);
+      color: var(--text-muted);
+      padding: 8px 10px;
+      border-radius: 9px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.15s ease;
+    }
+    .mod-tab:hover { color: #fff; border-color: rgba(56, 189, 248, 0.45); }
+    .mod-tab.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: var(--accent);
+      color: #e0f2fe;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.18);
+    }
+
+    /* Pills de Conceitos */
+    .concept-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+    .concept-btn {
+      background: rgba(30, 41, 59, 0.6);
+      border: 1px solid var(--panel-border);
+      color: #cbd5e1;
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .concept-btn:hover { border-color: rgba(56, 189, 248, 0.55); color: #fff; }
+    .concept-btn.active { background: var(--accent); border-color: var(--accent); color: #082f49; font-weight: 700; }
+
+    /* Caixa de Controles */
+    .controls-box {
+      background: var(--card-bg);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .sub-selector {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      background: rgba(10, 16, 30, 0.65);
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.16);
+    }
+
+    .sub-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-muted);
+      padding: 7px 8px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .sub-btn:hover { color: #fff; }
+    .sub-btn.active {
+      background: rgba(56, 189, 248, 0.22);
+      border-color: var(--accent);
+      color: #e0f2fe;
+    }
+    .sub-btn.active-warn {
+      background: rgba(245, 158, 11, 0.24);
+      border-color: #f59e0b;
+      color: #fef3c7;
+    }
+
+    .btn-row { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .ctrl-btn {
+      flex: 1 1 auto;
+      background: rgba(51, 65, 85, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      color: var(--text-main);
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+    .ctrl-btn:hover { background: rgba(71, 85, 105, 0.95); border-color: rgba(148, 163, 184, 0.55); }
+    .ctrl-btn.primary { background: linear-gradient(135deg, #0284c7, #2563eb); border-color: #38bdf8; color: #fff; }
+    .ctrl-btn.primary:hover { filter: brightness(1.12); }
+    .ctrl-btn.danger { background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.55); color: #fecaca; }
+    .ctrl-btn.danger.active, .ctrl-btn.danger:hover { background: rgba(239, 68, 68, 0.38); }
+    .ctrl-btn.warn { background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.55); color: #fde68a; }
+    .ctrl-btn.warn.active, .ctrl-btn.warn:hover { background: rgba(245, 158, 11, 0.38); }
+    .ctrl-btn.toggle-on { background: rgba(34, 197, 94, 0.22); border-color: #22c55e; color: #bbf7d0; }
+
+    .slider-row { display: flex; flex-direction: column; gap: 4px; }
+    .slider-header { display: flex; justify-content: space-between; font-size: 11.5px; color: #cbd5e1; font-weight: 600; }
+    input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+
+    .formula-pill {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      background: rgba(10, 16, 30, 0.85);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #7dd3fc;
+      padding: 8px 10px;
+      border-radius: 8px;
+      text-align: center;
+    }
+
+    .mac-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      background: rgba(10, 16, 30, 0.8);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .mac-table th, .mac-table td { padding: 5px 8px; border-bottom: 1px solid rgba(148, 163, 184, 0.15); text-align: left; }
+    .mac-table th { color: #38bdf8; background: rgba(30, 41, 59, 0.9); }
+
+    /* Card Explicativo */
+    .info-card {
+      background: var(--card-bg);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .info-title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .info-title { font-size: 14.5px; font-weight: 800; color: #fff; }
+    .info-badge {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 99px;
+      background: rgba(56, 189, 248, 0.18);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #7dd3fc;
+      white-space: nowrap;
+    }
+    .info-block h4 { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: #38bdf8; margin-bottom: 3px; }
+    .info-block p { font-size: 12px; line-height: 1.5; color: #e2e8f0; }
+
+    .pegadinha-box {
+      background: rgba(245, 158, 11, 0.13);
+      border: 1px solid rgba(245, 158, 11, 0.55);
+      border-left: 4px solid #f59e0b;
+      border-radius: 8px;
+      padding: 10px 11px;
+    }
+    .pegadinha-box h4 { font-size: 11px; font-weight: 800; text-transform: uppercase; color: #fbbf24; margin-bottom: 4px; }
+    .pegadinha-box p { font-size: 12px; line-height: 1.48; color: #fef3c7; }
+
+    /* Rodapé Global do Painel */
+    .global-bar {
+      padding: 10px 14px;
+      border-top: 1px solid var(--panel-border);
+      background: rgba(10, 16, 30, 0.94);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    /* Barra/HUD Inferior de Log de Eventos em Tempo Real */
+    #event-hud {
+      position: fixed;
+      bottom: 16px;
+      left: 426px;
+      right: 170px;
+      z-index: 20;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(14px);
+      border-radius: 12px;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      transition: left 0.28s ease;
+    }
+    body.panel-collapsed #event-hud { left: 16px; }
+
+    #hud-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 10px var(--accent);
+      flex-shrink: 0;
+    }
+    #hud-log-text {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #f1f5f9;
+      line-height: 1.35;
+    }
+
+    /* Botão Resetar Câmera */
+    #cam-controls {
+      position: fixed;
+      bottom: 16px;
+      right: 16px;
+      z-index: 20;
+    }
+    .fab-btn {
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      color: var(--text-main);
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      backdrop-filter: blur(12px);
+      transition: all 0.15s ease;
+    }
+    .fab-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    @media (max-width: 820px) {
+      #side-panel { width: 340px; }
+      #event-hud { left: 16px; right: 16px; bottom: 64px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div id="labels-layer"></div>
+
+  <div id="tooltip">
+    <div class="tt-title" id="tt-title"></div>
+    <div class="tt-role" id="tt-role"></div>
+    <div class="tt-desc" id="tt-desc"></div>
+  </div>
+
+  <button id="toggle-panel-btn" title="Recolher/Expandir Painel">☰</button>
+
+  <aside id="side-panel">
+    <div class="panel-header">
+      <div class="brand-title">Lab 3D • Redes de Computadores</div>
+      <div class="brand-sub">Classificações, Topologias, Arquiteturas e Acesso ao Meio</div>
+    </div>
+
+    <div class="panel-scroll">
+      <div>
+        <div class="section-label">1. Módulo de Estudo</div>
+        <div class="module-tabs" id="module-tabs"></div>
+      </div>
+
+      <div>
+        <div class="section-label">2. Conceito / Cena 3D</div>
+        <div class="concept-grid" id="concept-grid"></div>
+      </div>
+
+      <div>
+        <div class="section-label">3. Controles da Simulação</div>
+        <div class="controls-box" id="dynamic-controls"></div>
+      </div>
+
+      <div class="info-card">
+        <div class="info-title-row">
+          <div class="info-title" id="info-title">—</div>
+          <div class="info-badge" id="info-badge">—</div>
+        </div>
+        <div class="info-block">
+          <h4>Definição &amp; Estrutura</h4>
+          <p id="info-def"></p>
+        </div>
+        <div class="info-block">
+          <h4>Característica-Chave &amp; Padrões</h4>
+          <p id="info-key"></p>
+        </div>
+        <div class="info-block">
+          <h4>Exemplos Práticos</h4>
+          <p id="info-ex"></p>
+        </div>
+        <div class="pegadinha-box">
+          <h4>⚠️ Pegadinhas de Prova</h4>
+          <p id="info-trap"></p>
+        </div>
+      </div>
+    </div>
+
+    <div class="global-bar">
+      <div class="slider-row">
+        <div class="slider-header">
+          <span>Velocidade da Simulação</span>
+          <span id="speed-val">1.0x</span>
+        </div>
+        <input type="range" id="speed-slider" min="0.5" max="2.5" step="0.25" value="1" />
+      </div>
+      <div class="btn-row">
+        <button class="ctrl-btn" id="btn-pause">⏸ Pausar</button>
+        <button class="ctrl-btn toggle-on" id="btn-labels">🏷 Rótulos</button>
+        <button class="ctrl-btn" id="btn-reset-scene">↺ Resetar Cena</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- HUD Inferior de Log de Eventos -->
+  <div id="event-hud">
+    <div id="hud-dot"></div>
+    <div id="hud-log-text">Pronto — Selecione um módulo ou clique nos botões de simulação.</div>
+  </div>
+
+  <div id="cam-controls">
+    <button class="fab-btn" id="btn-reset-cam">🎥 Resetar Câmera</button>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // =========================================================================
+    // 1. BANCO DE DADOS PEDAGÓGICO
+    // =========================================================================
+    const MODULES = [
+      { id: 'classificacoes', label: '1. Classificações' },
+      { id: 'topologias',     label: '2. Topologias' },
+      { id: 'conexoes',       label: '3. Conexões & Arq.' },
+      { id: 'acesso',         label: '4. Acesso ao Meio' }
+    ];
+
+    const DATA = {
+      classificacoes: [
+        {
+          id: 'pan', short: 'PAN', title: 'PAN — Personal Area Network', badge: '~10 m',
+          def: 'Rede pessoal em torno de um único usuário, interligando seus dispositivos pessoais de uso imediato.',
+          key: 'Conexão de dispositivos pessoais (com ou sem fio: USB, NFC, Bluetooth).',
+          ex: 'Fone Bluetooth no celular; mouse/teclado sem fio no notebook; foto do celular para PC via USB ou NFC.',
+          trap: '"W" = Wireless (gênero). PAN engloba conexões cabeadas e sem fio. Não confunda "sem fio" automaticamente com "Wi-Fi".'
+        },
+        {
+          id: 'wpan', short: 'WPAN', title: 'WPAN — Wireless PAN', badge: '~10 m',
+          def: 'Versão sem fio da PAN, voltada para comunicação de curtíssimo alcance em torno do usuário ou sensores próximos.',
+          key: 'Baixo consumo e curto alcance. Padrões: Bluetooth (IEEE 802.15), ZigBee (casa inteligente) e IrDA (infravermelho).',
+          ex: 'Smartwatch pareado ao celular (Bluetooth 802.15); lâmpadas/tomadas ZigBee; controle remoto IrDA.',
+          trap: 'Associações IEEE: Bluetooth = 802.15 (WPAN); Wi-Fi = 802.11 (WLAN); WiMAX = 802.16 (WMAN); Ethernet = 802.3 (LAN).'
+        },
+        {
+          id: 'lan', short: 'LAN', title: 'LAN — Local Area Network', badge: '10 m a 1–3 km',
+          def: 'Rede local (sala, residência, escritório ou prédio). Segundo Forouzan, é NÃO comutada.',
+          key: 'Alta velocidade, baixa taxa de erros. Padrão dominante: Ethernet (IEEE 802.3).',
+          ex: 'PCs e impressoras ligados por cabo Ethernet a um switch em casa, escritório ou laboratório.',
+          trap: 'Forouzan: LAN e MAN são NÃO comutadas; WAN é comutada (depende de roteadores).'
+        },
+        {
+          id: 'wlan', short: 'WLAN', title: 'WLAN — Wireless LAN', badge: 'Prédio / Local',
+          def: 'LAN sem fio. O Wi-Fi (IEEE 802.11) é uma espécie dentro do gênero WLAN.',
+          key: 'Mobilidade local; utiliza CSMA/CA (Collision Avoidance) no meio aéreo.',
+          ex: 'Wi-Fi residencial, aeroporto, cafeteria ou vários Access Points em um andar corporativo.',
+          trap: 'Wi-Fi (IEEE 802.11) é espécie de WLAN. A rede 4G/5G do celular é WWAN, não WLAN!'
+        },
+        {
+          id: 'vlan', short: 'VLAN', title: 'VLAN — Virtual LAN', badge: 'Lógica • Camada 2',
+          def: 'Segmentação lógica de uma rede física, separando domínios de broadcast sem alterar o cabeamento físico.',
+          key: 'Camada 2 (Enlace); separa broadcast. Padrão IEEE 802.1Q.',
+          ex: 'No mesmo switch físico: VLAN 10 (Financeiro), VLAN 20 (TI) e VLAN 30 (Convidados/VoIP).',
+          trap: 'VLAN NÃO é topologia física: é segmentação lógica! Mesmo switch físico abriga múltiplas VLANs isoladas.'
+        },
+        {
+          id: 'can', short: 'CAN', title: 'CAN — Campus Area Network', badge: '~1 a 5 km',
+          def: 'Interliga várias LANs de prédios próximos pertencentes a uma mesma instituição.',
+          key: 'Agrega LANs institucionais via fibra óptica (frequentemente em anel).',
+          ex: 'Campus universitário (Engenharia + Biblioteca + Restaurante Univ.); complexo hospitalar; sede de tribunal com anexos.',
+          trap: 'CAN fica entre LAN e MAN: conecta prédios da mesma instituição (~1 a 5 km), sem cobrir toda a cidade.'
+        },
+        {
+          id: 'man', short: 'MAN', title: 'MAN — Metropolitan Area Network', badge: '~10 km+',
+          def: 'Rede metropolitana cobrindo bairro ou cidade. Segundo Forouzan, é NÃO comutada.',
+          key: 'Fibra óptica; topologia típica em anel (ex.: Metro Ethernet).',
+          ex: 'Metro Ethernet ligando agências bancárias na cidade; fibra conectando postos de saúde da prefeitura.',
+          trap: 'Forouzan classifica LAN e MAN como NÃO comutadas; apenas a WAN é comutada.'
+        },
+        {
+          id: 'wman', short: 'WMAN', title: 'WMAN — Wireless MAN', badge: 'Cidade / Metrópole',
+          def: 'Versão sem fio da MAN para conectividade de longo alcance metropolitano.',
+          key: 'Padrão clássico: WiMAX (IEEE 802.16).',
+          ex: 'Provedor WiMAX levando internet a bairros distantes; câmeras urbanas; link sem fio entre hospitais municipais.',
+          trap: 'Memorize: WiMAX = IEEE 802.16 = WMAN.'
+        },
+        {
+          id: 'wan', short: 'WAN', title: 'WAN — Wide Area Network', badge: 'Global • Comutada',
+          def: 'Interliga LANs e MANs distantes (país, continente, globo). Segundo Forouzan, é COMUTADA.',
+          key: 'Depende de roteadores; maior latência/custo. Usa cabos submarinos, satélites e MPLS.',
+          ex: 'Internet; cabos submarinos EllaLink (Fortaleza–Lisboa), Monet (Brasil–EUA), SACS (Brasil–Angola); MPLS entre estados.',
+          trap: 'Cabos submarinos são WAN! Mesmo sendo cabo (meio guiado), a dimensão transoceânica faz deles WAN, não LAN/MAN.'
+        },
+        {
+          id: 'wwan', short: 'WWAN', title: 'WWAN — Wireless WAN', badge: 'Nacional / Global',
+          def: 'Versão sem fio da WAN com mobilidade ampla em escala nacional ou global.',
+          key: 'Redes celulares (4G/LTE, 5G) e satélites de comunicação.',
+          ex: '4G/LTE e 5G no smartphone; Starlink em área rural; boia tática com 5G e satélite.',
+          trap: 'A rede 4G/5G do celular é WWAN, NÃO é WLAN nem Wi-Fi!'
+        },
+        {
+          id: 'san', short: 'SAN', title: 'SAN — Storage Area Network', badge: 'Data Center • Bloco',
+          def: 'Rede dedicada de altíssima velocidade exclusivamente para armazenamento em data centers.',
+          key: 'Nível de BLOCO (storages vistos como discos locais). Protocolos: Fibre Channel / iSCSI.',
+          ex: 'Servidores de banco acessando arrays de disco por Fibre Channel; cluster VMware usando iSCSI.',
+          trap: 'SAN ≠ NAS! SAN = nível de BLOCO em rede DEDICADA (Fibre Channel/iSCSI). NAS = nível de ARQUIVO na LAN (SMB/NFS).'
+        },
+        {
+          id: 'nas', short: 'NAS', title: 'NAS — Network Attached Storage', badge: 'LAN • Arquivo',
+          def: 'Armazenamento conectado diretamente à rede local (LAN) para compartilhamento de arquivos.',
+          key: 'Nível de ARQUIVO; protocolos SMB (Windows) e NFS (Linux).',
+          ex: 'HD externo de rede doméstico; servidor de arquivos do escritório acessado por SMB/NFS.',
+          trap: 'NAS fica na LAN comum e entrega arquivos (SMB/NFS), diferente da SAN (rede dedicada, nível de bloco).'
+        },
+        {
+          id: 'ran', short: 'RAN', title: 'RAN — Radio Access Network', badge: 'Acesso Celular',
+          def: 'Parte da rede móvel que conecta o smartphone ao núcleo (core) da operadora via rádio.',
+          key: 'Estações rádio-base: eNodeB (4G), gNodeB (5G) e small cells.',
+          ex: 'Torre de celular na esquina (eNodeB/gNodeB); small cell instalada dentro de um shopping.',
+          trap: 'RAN é especificamente o trecho de rádio entre o aparelho do usuário e o núcleo da operadora.'
+        },
+        {
+          id: 'tan', short: 'TAN', title: 'TAN — Tiny Area Network', badge: 'Doméstico / SOHO',
+          def: 'Classificação de algumas bancas (ex.: FCC) para redes muito pequenas (doméstica ou SOHO).',
+          key: 'Pequeno escritório ou residência com pouquíssimos dispositivos.',
+          ex: 'Roteador doméstico + 2 notebooks + 1 impressora em rede em um consultório.',
+          trap: 'Termo cobrado especialmente pela banca FCC para LAN minúscula (SOHO).'
+        }
+      ],
+
+      topologias: [
+        {
+          id: 'bus', short: 'Barramento', title: 'Topologia em Barramento (Bus)', badge: 'Multiponto • Broadcast',
+          def: 'Conexão multiponto em um único cabo compartilhado (backbone). Transmissão por broadcast: todos escutam.',
+          key: 'Terminadores nas pontas absorvem o sinal evitando reflexão. Expansão por transceivers. Controle nativo CSMA/CD.',
+          ex: 'Ethernet antiga com cabo coaxial (10Base2 / 10Base5).',
+          trap: 'Falha de estação NÃO derruba a rede; rompimento do cabo principal ou falha de terminador PARALISA tudo.'
+        },
+        {
+          id: 'ring', short: 'Anel / Token Ring', title: 'Topologia em Anel & Token Ring', badge: 'Circuito Fechado',
+          def: 'Conexões ponto-a-ponto em circuito fechado. Tráfego nó a nó, nativamente unidirecional.',
+          key: 'Baixa tolerância a falhas no modo simples (mitigação: anel duplo/FDDI). Token Ring = acesso determinístico sem colisões. Origem retira quadro sem destinatário.',
+          ex: 'Token Ring (IBM), FDDI e anéis metropolitanos de fibra (MAN).',
+          trap: 'Anel físico pode ser estrela com MAU. Tráfego nativo é unidirecional — anel duplo é mitigação, não regra!'
+        },
+        {
+          id: 'star', short: 'Estrela (Hub/Switch)', title: 'Topologia em Estrela (Hub vs. Switch)', badge: 'Nó Central • SPOF',
+          def: 'Cada dispositivo tem enlace ponto-a-ponto dedicado ao nó central (Hub ou Switch). Sem tráfego direto entre nós.',
+          key: 'Hub = broadcast físico, gera colisões, lógica barramento. Switch = encaminha por tabela MAC, sem colisões, lógica estrela. Nó central = ponto único de falha (SPOF).',
+          ex: 'Rede corporativa com switch no rack; rede doméstica com roteador central.',
+          trap: 'Estrela com Hub tem topologia LÓGICA em barramento. Cabo periférico rompido isola apenas aquele terminal.'
+        },
+        {
+          id: 'mesh', short: 'Mesh & Full Mesh', title: 'Topologia Mesh (Malha) & Full Mesh', badge: 'C = n(n-1)/2',
+          def: 'Múltiplos caminhos alternativos ponto-a-ponto. Full Mesh liga todos os nós entre si.',
+          key: 'Alta tolerância a falhas e balanceamento de carga. Full Mesh: C = n(n-1)/2 enlaces (4 nós = 6; 5 nós = 10), alto custo e pior escalabilidade.',
+          ex: 'Backbones de operadoras (WANs); rede Wi-Fi Mesh doméstica.',
+          trap: 'Pegadinha FGV: a banca já considerou correto definir "topologia em malha" como tendo enlace dedicado entre TODOS os dispositivos (conceito estrito de Full Mesh).'
+        },
+        {
+          id: 'tree', short: 'Árvore (Hierárquica)', title: 'Topologia em Árvore (Hierárquica)', badge: 'Estrelas Hierárquicas',
+          def: 'Interligação hierárquica de várias estrelas pelos seus nós centrais (Core → Distribuição → Acesso).',
+          key: 'Excelente escalabilidade e isolamento de falhas por sub-ramo.',
+          ex: 'Switch Core no data center, switches de distribuição por andar e switches de acesso nas salas; visão de roteadores na Internet.',
+          trap: 'Árvore sempre tem hierarquia (raiz, galhos, folhas) — não confunda com Mesh nem Estrela de um único nível.'
+        },
+        {
+          id: 'physlog', short: 'Física vs. Lógica / Híbrida', title: 'Topologia Física, Lógica e Híbrida', badge: 'Layout ≠ Fluxo',
+          def: 'Física: disposição real dos cabos/equipamentos. Lógica: caminho real dos dados. Híbrida: combina 2+ topologias.',
+          key: 'Estrela com Hub → lógica barramento; Estrela com MAU (Token Ring) → lógica anel; Estrela com Switch → lógica estrela.',
+          ex: 'Rede corporativa híbrida combinando Estrela + Barramento + Anel.',
+          trap: 'Em prova, "topologia" sem adjetivo refere-se sempre à topologia FÍSICA!'
+        }
+      ],
+
+      conexoes: [
+        {
+          id: 'p2p_multi', short: 'Ponto-a-Ponto vs. Multiponto', title: 'Conexão Ponto-a-Ponto vs. Multiponto', badge: 'Camada Física',
+          def: 'Ponto-a-Ponto: enlace dedicado entre 2 nós. Multiponto: vários nós compartilham o mesmo meio físico.',
+          key: 'Multiponto usa difusão (broadcast) e exige controle de colisão.',
+          ex: 'Ponto-a-Ponto: link dedicado entre 2 roteadores. Multiponto: barramento coaxial ou Wi-Fi no mesmo canal.',
+          trap: 'Meio físico dedicado = conexão ponto-a-ponto. Não confunda com arquitetura P2P!'
+        },
+        {
+          id: 'p2p_cs', short: 'P2P vs. Cliente-Servidor', title: 'Arquitetura P2P vs. Cliente-Servidor', badge: 'Arquitetura Lógica',
+          def: 'P2P (par-a-par): sem hierarquia nem servidor dedicado; cada nó é cliente e servidor. Cliente-Servidor: centralizada.',
+          key: 'Trata de hierarquia e oferta/consumo de serviços.',
+          ex: 'P2P: BitTorrent, eMule, blockchain. Cliente-Servidor: Web (Apache/Nginx), E-mail, Active Directory.',
+          trap: 'Algumas bancas chamam P2P de "ponto-a-ponto". Observe o contexto: enlace físico vs. hierarquia de serviços.'
+        }
+      ],
+
+      acesso: [
+        {
+          id: 'csmacd', short: 'Colisão & CSMA/CD', title: 'Colisão e CSMA/CD (IEEE 802.3)', badge: 'Detecção • Cabeada',
+          def: 'Carrier Sense Multiple Access with Collision Detection. Detecta colisões em meios cabeados compartilhados.',
+          key: 'Listen While Talk (escuta antes e durante). Ao colidir: interrompe, dispara sinal JAM e aguarda tempo aleatório (backoff).',
+          ex: 'Ethernet cabeada (IEEE 802.3) em barramento ou hub.',
+          trap: 'Pegadinha CESPE/Cebraspe: tecnicamente o CSMA/CD apenas DETECTA colisões, mas a banca já aceitou dizer que ele é usado para "evitar" colisões em barramento.'
+        },
+        {
+          id: 'csmaca', short: 'CSMA/CA (Wi-Fi)', title: 'CSMA/CA — Collision Avoidance (IEEE 802.11)', badge: 'Prevenção • Sem Fio',
+          def: 'Carrier Sense Multiple Access with Collision Avoidance. Usado em Wi-Fi/WLAN, onde não se detecta colisão no ar.',
+          key: 'Verifica meio livre e envia aviso prévio (RTS/CTS/NAV) indicando duração da ocupação para evitar colisões.',
+          ex: 'Vários dispositivos conectados ao mesmo Access Point Wi-Fi.',
+          trap: 'Nunca troque as siglas: CSMA/CA = Sem fio (Avoidance); CSMA/CD = Ethernet cabeada (Detection).'
+        }
+      ]
+    };
+
+    // =========================================================================
+    // 2. THREE.JS, CÂMERA, LUZES E CONTROLES
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const labelsLayer = document.getElementById('labels-layer');
+    const tooltipEl = document.getElementById('tooltip');
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x070b14);
+    scene.fog = new THREE.FogExp2(0x070b14, 0.015);
+
+    const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 200);
+    camera.position.set(0, 10, 15);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.maxPolarAngle = Math.PI / 2 - 0.04;
+    controls.minDistance = 4;
+    controls.maxDistance = 44;
+
+    scene.add(new THREE.AmbientLight(0xbae6fd, 0.65));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.35);
+    dirLight.position.set(10, 18, 12);
+    scene.add(dirLight);
+    const pointLight = new THREE.PointLight(0x38bdf8, 1.1, 40);
+    pointLight.position.set(-8, 10, -8);
+    scene.add(pointLight);
+
+    const gridHelper = new THREE.GridHelper(46, 46, 0x1e3a5f, 0x111c30);
+    gridHelper.position.y = -0.02;
+    scene.add(gridHelper);
+
+    const worldGroup = new THREE.Group();
+    scene.add(worldGroup);
+
+    // =========================================================================
+    // 3. ESTADO GLOBAL (SEPARADO DA LIMPEZA DE OBJETOS 3D!)
+    // =========================================================================
+    let currentModule = 'classificacoes';
+    let currentConcept = 'pan';
+    let isPaused = false;
+    let simSpeed = 1.0;
+    let showLabels = true;
+    let defaultCamPos = new THREE.Vector3(0, 10, 15);
+    let defaultCamTarget = new THREE.Vector3(0, 0, 0);
+
+    let sceneLabels = [];
+    let interactables = [];
+    let packets = [];
+    let waves = [];
+    let animCallbacks = [];
+    let timers = [];
+    let sceneState = {}; // Mantido durante rebuilds do mesmo conceito; resetado apenas em selectConcept()
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2(-10, -10);
+
+    // =========================================================================
+    // 4. HUD DE LOG, TIMERS E LIMPEZA SEGURA
+    // =========================================================================
+    const hudDot = document.getElementById('hud-dot');
+    const hudLogText = document.getElementById('hud-log-text');
+
+    function logEvent(text, type = 'info') {
+      hudLogText.textContent = text;
+      const palette = { info: '#38bdf8', success: '#22c55e', warn: '#f59e0b', danger: '#ef4444', purple: '#a855f7' };
+      const c = palette[type] || palette.info;
+      hudDot.style.background = c;
+      hudDot.style.boxShadow = `0 0 10px ${c}`;
+    }
+
+    function addTimer(fn, ms) {
+      const id = setTimeout(() => {
+        timers = timers.filter(t => t !== id);
+        fn();
+      }, ms / simSpeed);
+      timers.push(id);
+      return id;
+    }
+
+    function clearAllTimers() {
+      timers.forEach(clearTimeout);
+      timers = [];
+    }
+
+    function disposeObject(obj) {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) {
+        if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
+        else obj.material.dispose();
+      }
+    }
+
+    // Limpa APENAS os objetos 3D, labels, pacotes, ondas e timers (NÃO apaga sceneState!)
+    function clearScene() {
+      clearAllTimers();
+      while (worldGroup.children.length > 0) {
+        const child = worldGroup.children[0];
+        child.traverse(disposeObject);
+        worldGroup.remove(child);
+      }
+      labelsLayer.innerHTML = '';
+      sceneLabels = [];
+      interactables = [];
+      packets = [];
+      waves = [];
+      animCallbacks = [];
+      tooltipEl.style.display = 'none';
+    }
+
+    function setCamera(pos, target = new THREE.Vector3(0, 0, 0)) {
+      defaultCamPos.copy(pos);
+      defaultCamTarget.copy(target);
+      camera.position.copy(pos);
+      controls.target.copy(target);
+      controls.update();
+    }
+
+    function addLabel(obj, text, offsetY = 1.4, extraClass = '') {
+      const el = document.createElement('div');
+      el.className = `label-3d ${extraClass}`.trim();
+      el.textContent = text;
+      labelsLayer.appendChild(el);
+      const entry = { obj, el, offsetY };
+      sceneLabels.push(entry);
+      return entry;
+    }
+
+    function registerInteractable(group, meta) {
+      group.traverse(child => {
+        if (child.isMesh) {
+          child.userData.meta = meta;
+          interactables.push(child);
+        }
+      });
+    }
+
+    // Helper para criar botões via DOM com addEventListener (ZERO onclick inline)
+    function makeBtn(text, className, onClick) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = className;
+      b.textContent = text;
+      b.addEventListener('click', onClick);
+      return b;
+    }
+
+    function makeRow(...elements) {
+      const row = document.createElement('div');
+      row.className = 'btn-row';
+      elements.forEach(el => row.appendChild(el));
+      return row;
+    }
+
+    // =========================================================================
+    // 5. FÁBRICA DE MODELOS 3D PROCEDURAIS
+    // =========================================================================
+    const matMetal = (color, roughness = 0.35, metalness = 0.6) =>
+      new THREE.MeshStandardMaterial({ color, roughness, metalness });
+
+    const matGlow = (color, intensity = 0.9) =>
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: intensity, roughness: 0.22 });
+
+    function createPC(label, accent = 0x38bdf8, meta = null, failed = false) {
+      const g = new THREE.Group();
+      const scrColor = failed ? 0xef4444 : accent;
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.68, 0.08), matMetal(failed ? 0x450a0a : 0x1e293b));
+      frame.position.set(0, 0.82, 0);
+      g.add(frame);
+
+      const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.54), matGlow(scrColor, failed ? 1.1 : 0.55));
+      screen.position.set(0, 0.82, 0.045);
+      g.add(screen);
+
+      const stand = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.3, 0.1), matMetal(0x475569));
+      stand.position.set(0, 0.35, -0.02);
+      g.add(stand);
+
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.06, 0.38), matMetal(0x334155));
+      base.position.set(0, 0.2, 0);
+      g.add(base);
+
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.72, 0.6), matMetal(0x0f172a));
+      tower.position.set(0.72, 0.38, 0);
+      g.add(tower);
+
+      if (failed) {
+        const x1 = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.1, 0.1), matGlow(0xef4444, 1.8));
+        x1.position.set(0, 0.82, 0.12);
+        x1.rotation.z = Math.PI / 4;
+        const x2 = x1.clone();
+        x2.rotation.z = -Math.PI / 4;
+        g.add(x1, x2);
+      }
+
+      if (label) addLabel(g, label, 1.4, failed ? 'badge-danger' : '');
+      if (meta) registerInteractable(g, meta);
+      return g;
+    }
+
+    function createLaptop(label, accent = 0x38bdf8, meta = null) {
+      const g = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.06, 0.65), matMetal(0x334155));
+      base.position.y = 0.05;
+      g.add(base);
+      const lid = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.62, 0.05), matMetal(0x1e293b));
+      lid.position.set(0, 0.36, -0.32);
+      lid.rotation.x = -0.15;
+      g.add(lid);
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.52), matGlow(accent, 0.55));
+      scr.position.set(0, 0.36, -0.29);
+      scr.rotation.x = -0.15;
+      g.add(scr);
+      if (label) addLabel(g, label, 0.95);
+      if (meta) registerInteractable(g, meta);
+      return g;
+    }
+
+    function createPhone(label, accent = 0x38bdf8, meta = null) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.64, 0.06), matMetal(0x0f172a));
+      body.position.y = 0.35;
+      g.add(body);
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.52), matGlow(accent, 0.6));
+      scr.position.set(0, 0.35, 0.032);
+      g.add(scr);
+      if (label) addLabel(g, label, 0.9);
+      if (meta) registerInteractable(g, meta);
+      return g;
+    }
+
+    function createIoT(label, color = 0xf59e0b, meta = null) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 0.32, 16), matMetal(0x1e293b));
+      body.position.y = 0.18;
+      g.add(body);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 14), matGlow(color, 0.95));
+      bulb.position.y = 0.42;
+      g.add(bulb);
+      if (label) addLabel(g, label, 0.85);
+      if (meta) registerInteractable(g, meta);
+      return g;
+    }
+
+    function createSwitch(label = 'Switch', isHub = false, meta = null, failed = false) {
+      const g = new THREE.Group();
+      const bodyColor = failed ? 0x7f1d1d : (isHub ? 0x92400e : 0x1d4ed8);
+      const ledColor = failed ? 0xef4444 : (isHub ? 0xf59e0b : 0x22c55e);
+      const box = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.4, 1.05), matMetal(bodyColor, 0.35, 0.55));
+      box.position.y = 0.25;
+      g.add(box);
+      for (let i = 0; i < 6; i++) {
+        const led = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.04), matGlow(ledColor, 1.2));
+        led.position.set(-0.6 + i * 0.24, 0.25, 0.54);
+        g.add(led);
+      }
+      if (label) addLabel(g, label, 0.9, failed ? 'badge-danger' : (isHub ? 'badge-warn' : ''));
+      if (meta) registerInteractable(g, meta);
+      return g;
+    }
+
+    function createMAU(label = 'MAU (Token Ring)', meta = null) {
+      const g = new THREE.Group();
+      const box = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.42, 1.0), matMetal(0x581c87, 0.35, 0.5));
+      box.position.y = 0.25;
+      g.add(box);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.045, 10, 24), matGlow(0xfbbf24, 1.2));
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.49;
+      g.add(ring);
+      if (label) addLabel(g, label, 0.95, 'badge-purple');
+      if (meta) registerInteractable(g, meta);
+      return g;
+    }
+
+    function createRouter(label = 'Roteador', meta = null) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 0.38, 24), matMetal(0x0369a1, 0.3, 0.6));
+      body.position.y = 0.24;
+      g.add(body);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.035, 8, 24), matGlow(0x38bdf8, 1.0));
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.44;
+      g.add(ring);
+      for (const x of [-0.35, 0.35]) {
+        const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.72, 8), matMetal(0x94a3b8));
+        ant.position.set(x, 0.68, -0.25);
+        g.add(ant);
+      }
+      if (label) addLabel(g, label, 1.3);
+      if (meta) registerInteractable(g, meta);
+      return g;
+    }
+
+    function createAccessPoint(label = 'Access Point (Wi-Fi)', meta = null) {
+      const g = new THREE.Group();
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.72, 0.18, 28), matMetal(0xe2e8f0, 0.25, 0.3));
+      disc.position.y = 0.15;
+      g.add(disc);
+      const led = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.03, 8, 24), matGlow(0x38bdf8, 1.3));
+      led.rotation.x = Math.PI / 2;
+      led.position.y = 0.25;
+      g.add(led);
+      if (label) addLabel(g, label, 0.9);
+      if (meta) registerInteractable(g, meta);
+      return g;
+    }
+
+    function createCellTower(label = 'Torre Celular', meta = null) {
+      const g = new THREE.Group();
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.45, 3.4, 6), matMetal(0x64748b, 0.4, 0.7));
+      mast.position.y = 1.7;
+      g.add(mast);
+      for (let i = 0; i < 3; i++) {
+        const ang = (i * Math.PI * 2) / 3;
+        const panel = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.75, 0.08), matGlow(0x38bdf8, 0.75));
+        panel.position.set(Math.cos(ang) * 0.32, 3.1, Math.sin(ang) * 0.32);
+        panel.rotation.y = -ang;
+        g.add(panel);
+      }
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 12), matGlow(0xef4444, 1.3));
+      tip.position.y = 3.55;
+      g.add(tip);
+      if (label) addLabel(g, label, 3.9);
+      if (meta) registerInteractable(g, meta);
+      return g;
+    }
+
+    function createSatellite(label = 'Satélite', meta = null) {
+      const g = new THREE.Group();
+      g.add(new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.65, 0.65), matMetal(0xcbd5e1, 0.25, 0.8)));
+      for (const x of [-1.25, 1.25]) {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.55, 0.05), matGlow(0x1d4ed8, 0.5));
+        p.position.x = x;
+        g.add(p);
+      }
+      if (label) addLabel(g, label, 0.9);
+      if (meta) registerInteractable(g, meta);
+      return g;
+    }
+
+    function createServer(label = 'Servidor', accent = 0x22c55e, meta = null, failed = false) {
+      const g = new THREE.Group();
+      const rack = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.0, 1.05), matMetal(failed ? 0x450a0a : 0x0f172a, 0.35, 0.65));
+      rack.position.y = 1.0;
+      g.add(rack);
+      for (let i = 0; i < 5; i++) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.14, 0.05), matMetal(0x334155));
+        bar.position.set(0, 0.35 + i * 0.33, 0.53);
+        g.add(bar);
+        const led = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 8), matGlow(failed ? 0xef4444 : accent, 1.3));
+        led.position.set(0.32, 0.35 + i * 0.33, 0.56);
+        g.add(led);
+      }
+      if (label) addLabel(g, label, 2.3, failed ? 'badge-danger' : '');
+      if (meta) registerInteractable(g, meta);
+      return g;
+    }
+
+    function createSANStorage(label = 'Storage Array (SAN)', meta = null) {
+      const g = new THREE.Group();
+      const rack = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.7, 1.0), matMetal(0x1e293b, 0.3, 0.7));
+      rack.position.y = 0.85;
+      g.add(rack);
+      for (let i = 0; i < 6; i++) {
+        const bay = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.16, 0.06), matGlow(0xf59e0b, 0.7));
+        bay.position.set(0, 0.25 + i * 0.24, 0.51);
+        g.add(bay);
+      }
+      if (label) addLabel(g, label, 2.05, 'badge-warn');
+      if (meta) registerInteractable(g, meta);
+      return g;
+    }
+
+    function createNAS(label = 'NAS (SMB/NFS)', meta = null) {
+      const g = new THREE.Group();
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.85, 0.85), matMetal(0x334155, 0.3, 0.5));
+      box.position.y = 0.45;
+      g.add(box);
+      for (let i = 0; i < 2; i++) {
+        const led = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 8), matGlow(0x38bdf8, 1.3));
+        led.position.set(-0.16 + i * 0.32, 0.7, 0.45);
+        g.add(led);
+      }
+      if (label) addLabel(g, label, 1.2);
+      if (meta) registerInteractable(g, meta);
+      return g;
+    }
+
+    function createBuilding(label, height = 2.4, color = 0x1e3a5f, meta = null) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1.7, height, 1.5), matMetal(color, 0.5, 0.3));
+      body.position.y = height / 2;
+      g.add(body);
+      const rows = Math.max(2, Math.floor(height * 1.5));
+      for (let r = 0; r < rows; r++) {
+        for (let c = -1; c <= 1; c++) {
+          const win = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.24), matGlow(0x7dd3fc, 0.45));
+          win.position.set(c * 0.48, 0.45 + r * 0.52, 0.76);
+          if (win.position.y < height - 0.2) g.add(win);
+        }
+      }
+      if (label) addLabel(g, label, height + 0.45);
+      if (meta) registerInteractable(g, meta);
+      return g;
+    }
+
+    function createTerminator(label = 'Terminador BNC', meta = null) {
+      const g = new THREE.Group();
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.42, 16), matGlow(0xf59e0b, 0.8));
+      cap.rotation.z = Math.PI / 2;
+      g.add(cap);
+      if (label) addLabel(g, label, 0.6, 'badge-warn');
+      if (meta) registerInteractable(g, meta);
+      return g;
+    }
+
+    function createLink(p1, p2, { color = 0x38bdf8, radius = 0.045, arcHeight = 0, dashed = false } = {}) {
+      let curve;
+      if (arcHeight > 0) {
+        const mid = p1.clone().add(p2).multiplyScalar(0.5);
+        mid.y += arcHeight;
+        curve = new THREE.QuadraticBezierCurve3(p1.clone(), mid, p2.clone());
+      } else {
+        curve = new THREE.LineCurve3(p1.clone(), p2.clone());
+      }
+      if (dashed) {
+        const geo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(32));
+        const mat = new THREE.LineDashedMaterial({ color, dashSize: 0.25, gapSize: 0.15 });
+        const line = new THREE.Line(geo, mat);
+        line.computeLineDistances();
+        worldGroup.add(line);
+        return { mesh: line, curve };
+      }
+      const geo = new THREE.TubeGeometry(curve, arcHeight > 0 ? 28 : 4, radius, 8, false);
+      const mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.38, roughness: 0.3 });
+      const mesh = new THREE.Mesh(geo, mat);
+      worldGroup.add(mesh);
+      return { mesh, curve };
+    }
+
+    // =========================================================================
+    // 6. MOTOR DE PACOTES, ONDAS E EXPLOSÕES
+    // =========================================================================
+    function spawnPacket(curve, { color = 0x38bdf8, speed = 0.8, size = 0.18, onArrive = null, reverse = false } = {}) {
+      if (!curve) return null;
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(size, 14, 14), matGlow(color, 1.5));
+      worldGroup.add(mesh);
+      const pkt = { mesh, curve, t: reverse ? 1 : 0, dir: reverse ? -1 : 1, speed, onArrive };
+      packets.push(pkt);
+      return pkt;
+    }
+
+    function spawnWave(pos, { color = 0x38bdf8, maxRadius = 4.5, speed = 3.5 } = {}) {
+      const geo = new THREE.RingGeometry(0.15, 0.28, 36);
+      const mat = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.copy(pos);
+      mesh.position.y = Math.max(0.15, pos.y);
+      worldGroup.add(mesh);
+      waves.push({ mesh, radius: 0.2, maxRadius, speed });
+    }
+
+    function spawnBurst(pos, color = 0xef4444) {
+      spawnWave(pos, { color, maxRadius: 3.2, speed: 5.2 });
+      const mesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.35, 0), matGlow(color, 2.0));
+      mesh.position.copy(pos);
+      worldGroup.add(mesh);
+      addTimer(() => { worldGroup.remove(mesh); disposeObject(mesh); }, 650);
+    }
+
+    // =========================================================================
+    // 7. MÓDULO 1: CLASSIFICAÇÕES (14 CENAS)
+    // =========================================================================
+    function buildClassificationScene(id) {
+      const ctrl = document.getElementById('dynamic-controls');
+      ctrl.innerHTML = '';
+
+      if (id === 'pan') {
+        setCamera(new THREE.Vector3(0, 7, 10));
+        const laptop = createLaptop('Notebook (Usuário)', 0x38bdf8);
+        const phone = createPhone('Celular (USB/NFC)', 0x22c55e); phone.position.set(-2.6, 0, 1.4);
+        const mouse = createIoT('Mouse/Teclado s/ fio', 0xa855f7); mouse.position.set(2.6, 0, 1.4);
+        const fone = createIoT('Fone Bluetooth', 0x38bdf8); fone.position.set(0, 0, -2.5);
+        worldGroup.add(laptop, phone, mouse, fone);
+        const l1 = createLink(new THREE.Vector3(0, 0.3, 0), new THREE.Vector3(-2.6, 0.3, 1.4), { color: 0x22c55e });
+        const l2 = createLink(new THREE.Vector3(0, 0.3, 0), new THREE.Vector3(2.6, 0.3, 1.4), { color: 0xa855f7, dashed: true });
+        const l3 = createLink(new THREE.Vector3(0, 0.3, 0), new THREE.Vector3(0, 0.3, -2.5), { color: 0x38bdf8, dashed: true });
+        ctrl.appendChild(makeRow(makeBtn('📡 Enviar Dados Pessoais', 'ctrl-btn primary', () => {
+          logEvent('PAN (~10 m): Transferindo dados entre dispositivos pessoais (USB/Bluetooth/NFC).', 'info');
+          spawnPacket(l1.curve, { color: 0x22c55e, speed: 0.95 });
+          spawnPacket(l2.curve, { color: 0xa855f7, speed: 0.95 });
+          spawnPacket(l3.curve, { color: 0x38bdf8, speed: 0.95 });
+        })));
+        logEvent('PAN (~10 m): Rede pessoal em torno de um único usuário.', 'info');
+      }
+
+      else if (id === 'wpan') {
+        setCamera(new THREE.Vector3(0, 7.5, 11));
+        const phone = createPhone('Smartphone (WPAN)', 0x38bdf8);
+        const bt = createIoT('Smartwatch (Bluetooth 802.15)', 0x38bdf8); bt.position.set(-3, 0, 1.2);
+        const zig = createIoT('Casa Inteligente (ZigBee)', 0xf59e0b); zig.position.set(3, 0, 1.2);
+        const ir = createIoT('Controle (IrDA)', 0xef4444); ir.position.set(0, 0, -2.8);
+        worldGroup.add(phone, bt, zig, ir);
+        const l1 = createLink(new THREE.Vector3(0, 0.35, 0), new THREE.Vector3(-3, 0.35, 1.2), { color: 0x38bdf8, dashed: true });
+        const l2 = createLink(new THREE.Vector3(0, 0.35, 0), new THREE.Vector3(3, 0.35, 1.2), { color: 0xf59e0b, dashed: true });
+        const l3 = createLink(new THREE.Vector3(0, 0.35, 0), new THREE.Vector3(0, 0.35, -2.8), { color: 0xef4444, dashed: true });
+        ctrl.appendChild(makeRow(makeBtn('📶 Transmitir WPAN', 'ctrl-btn primary', () => {
+          logEvent('WPAN (~10 m): Bluetooth (IEEE 802.15), ZigBee e IrDA transmitindo com baixo consumo.', 'info');
+          spawnWave(new THREE.Vector3(0, 0.3, 0), { color: 0x38bdf8, maxRadius: 4 });
+          spawnPacket(l1.curve, { color: 0x38bdf8 }); spawnPacket(l2.curve, { color: 0xf59e0b }); spawnPacket(l3.curve, { color: 0xef4444 });
+        })));
+        logEvent('WPAN: Versão sem fio da PAN (~10 m) — IEEE 802.15.', 'info');
+      }
+
+      else if (id === 'lan') {
+        setCamera(new THREE.Vector3(0, 8.5, 12));
+        const sw = createSwitch('Switch Ethernet (802.3)', false);
+        worldGroup.add(sw);
+        const pts = [[-4, 0, 2.5], [4, 0, 2.5], [-3.5, 0, -2.5], [3.5, 0, -2.5]];
+        const names = ['PC 01', 'PC 02', 'PC 03', 'Impressora Rede'];
+        const links = pts.map((p, i) => {
+          const pc = createPC(names[i], 0x22c55e); pc.position.set(...p); worldGroup.add(pc);
+          return createLink(new THREE.Vector3(0, 0.25, 0), new THREE.Vector3(p[0], 0.25, p[2]), { color: 0x22c55e });
+        });
+        ctrl.appendChild(makeRow(makeBtn('⚡ Enviar Quadro Ethernet (802.3)', 'ctrl-btn primary', () => {
+          logEvent('LAN (IEEE 802.3): Quadro Ethernet PC 01 → Switch → PC 02 (Não comutada — Forouzan).', 'success');
+          spawnPacket(links[0].curve, { color: 0x22c55e, speed: 1.1, reverse: true, onArrive: () => spawnPacket(links[1].curve, { color: 0x22c55e, speed: 1.1 }) });
+        })));
+        logEvent('LAN: Alta velocidade e baixa taxa de erros (IEEE 802.3).', 'success');
+      }
+
+      else if (id === 'wlan') {
+        setCamera(new THREE.Vector3(0, 8.5, 12));
+        const ap = createAccessPoint('Access Point (Wi-Fi 802.11)');
+        worldGroup.add(ap);
+        const devs = [
+          { obj: createLaptop('Notebook 1', 0x38bdf8), pos: [-3.8, 0, 2.2] },
+          { obj: createPhone('Smartphone', 0x22c55e), pos: [3.8, 0, 2.2] },
+          { obj: createLaptop('Notebook 2', 0xa855f7), pos: [0, 0, -3.5] }
+        ];
+        const links = devs.map(d => {
+          d.obj.position.set(...d.pos); worldGroup.add(d.obj);
+          return createLink(new THREE.Vector3(0, 0.3, 0), new THREE.Vector3(d.pos[0], 0.3, d.pos[2]), { color: 0x38bdf8, dashed: true });
+        });
+        ctrl.appendChild(makeRow(makeBtn('📡 Transmitir Wi-Fi (802.11)', 'ctrl-btn primary', () => {
+          logEvent('WLAN (Wi-Fi / IEEE 802.11): Mobilidade local utilizando CSMA/CA.', 'info');
+          spawnWave(new THREE.Vector3(0, 0.3, 0), { color: 0x38bdf8, maxRadius: 5.5 });
+          links.forEach(l => spawnPacket(l.curve, { color: 0x38bdf8, speed: 0.9 }));
+        })));
+        logEvent('WLAN: Wi-Fi (IEEE 802.11) é espécie de WLAN.', 'info');
+      }
+
+      else if (id === 'vlan') {
+        setCamera(new THREE.Vector3(0, 9.5, 13.5));
+        const sw = createSwitch('Switch Físico (IEEE 802.1Q)', false);
+        worldGroup.add(sw);
+        const groups = [
+          { name: 'VLAN 10 • Financeiro', color: 0x38bdf8, pcs: [[-5, 0, 2.5], [-2.5, 0, 3.8]] },
+          { name: 'VLAN 20 • TI', color: 0x22c55e, pcs: [[2.5, 0, 3.8], [5, 0, 2.5]] },
+          { name: 'VLAN 30 • Convidados/VoIP', color: 0xf59e0b, pcs: [[-2.5, 0, -3.6], [2.5, 0, -3.6]] }
+        ];
+        const vlanLinks = [[], [], []];
+        groups.forEach((grp, gIdx) => {
+          grp.pcs.forEach((p, pIdx) => {
+            const pc = createPC(`${grp.name.split('•')[0]} PC${pIdx + 1}`, grp.color);
+            pc.position.set(...p); worldGroup.add(pc);
+            vlanLinks[gIdx].push(createLink(new THREE.Vector3(0, 0.25, 0), new THREE.Vector3(p[0], 0.25, p[2]), { color: grp.color }));
+          });
+        });
+        ctrl.appendChild(makeRow(
+          makeBtn('📢 Broadcast VLAN 10 (Financeiro)', 'ctrl-btn primary', () => {
+            logEvent('VLAN 10 (IEEE 802.1Q): Broadcast isolado APENAS na VLAN 10! VLAN 20 e VLAN 30 não recebem.', 'info');
+            spawnPacket(vlanLinks[0][0].curve, {
+              color: 0x38bdf8, speed: 1.0, reverse: true,
+              onArrive: () => spawnPacket(vlanLinks[0][1].curve, { color: 0x38bdf8, speed: 1.0 })
+            });
+          }),
+          makeBtn('📢 Broadcast VLAN 30 (VoIP)', 'ctrl-btn warn', () => {
+            logEvent('VLAN 30 (IEEE 802.1Q): Tráfego de Convidados/VoIP totalmente isolado na Camada 2!', 'warn');
+            spawnPacket(vlanLinks[2][0].curve, {
+              color: 0xf59e0b, speed: 1.0, reverse: true,
+              onArrive: () => spawnPacket(vlanLinks[2][1].curve, { color: 0xf59e0b, speed: 1.0 })
+            });
+          })
+        ));
+        logEvent('VLAN (802.1Q): Segmentação lógica na Camada 2 no mesmo switch físico.', 'info');
+      }
+
+      else if (id === 'can') {
+        setCamera(new THREE.Vector3(0, 10, 14));
+        const b1 = createBuilding('Engenharia (LAN)', 2.8, 0x1e3a5f); b1.position.set(-4.5, 0, 2.5);
+        const b2 = createBuilding('Biblioteca (LAN)', 2.4, 0x1e40af); b2.position.set(4.5, 0, 2.5);
+        const b3 = createBuilding('Rest. Univ. (LAN)', 2.0, 0x0f766e); b3.position.set(0, 0, -3.8);
+        worldGroup.add(b1, b2, b3);
+        const l1 = createLink(new THREE.Vector3(-4.5, 0.4, 2.5), new THREE.Vector3(4.5, 0.4, 2.5), { color: 0xf59e0b });
+        const l2 = createLink(new THREE.Vector3(4.5, 0.4, 2.5), new THREE.Vector3(0, 0.4, -3.8), { color: 0xf59e0b });
+        const l3 = createLink(new THREE.Vector3(0, 0.4, -3.8), new THREE.Vector3(-4.5, 0.4, 2.5), { color: 0xf59e0b });
+        ctrl.appendChild(makeRow(makeBtn('🔆 Enviar Tráfego Fibra CAN', 'ctrl-btn primary', () => {
+          logEvent('CAN (~1–5 km): Interligando LANs de prédios do campus via fibra óptica.', 'warn');
+          spawnPacket(l1.curve, { color: 0xf59e0b, onArrive: () => spawnPacket(l2.curve, { color: 0xf59e0b, onArrive: () => spawnPacket(l3.curve, { color: 0xf59e0b }) }) });
+        })));
+        logEvent('CAN: Campus Area Network (~1 a 5 km).', 'info');
+      }
+
+      else if (id === 'man') {
+        setCamera(new THREE.Vector3(0, 11, 15));
+        const pts = [
+          { name: 'Agência Centro', pos: [0, 0, -4.5] },
+          { name: 'Posto de Saúde', pos: [4.8, 0, -1] },
+          { name: 'Prefeitura', pos: [3, 0, 4.2] },
+          { name: 'Agência Norte', pos: [-3, 0, 4.2] },
+          { name: 'Provedor Metro', pos: [-4.8, 0, -1] }
+        ];
+        const links = pts.map((pt, i) => {
+          const b = createBuilding(pt.name, 1.8 + (i % 2) * 0.7, 0x1e293b); b.position.set(...pt.pos); worldGroup.add(b);
+          const nx = pts[(i + 1) % pts.length];
+          return createLink(new THREE.Vector3(pt.pos[0], 0.4, pt.pos[2]), new THREE.Vector3(nx.pos[0], 0.4, nx.pos[2]), { color: 0x38bdf8 });
+        });
+        ctrl.appendChild(makeRow(makeBtn('🌐 Pulsar Anel Metro Ethernet', 'ctrl-btn primary', () => {
+          logEvent('MAN (~10+ km): Fibra óptica em anel metropolitano (Não comutada — Forouzan).', 'info');
+          links.forEach(l => spawnPacket(l.curve, { color: 0x38bdf8, speed: 0.9 }));
+        })));
+        logEvent('MAN: Metropolitan Area Network em anel de fibra.', 'info');
+      }
+
+      else if (id === 'wman') {
+        setCamera(new THREE.Vector3(0, 10, 15));
+        worldGroup.add(createCellTower('Torre WiMAX (IEEE 802.16)'));
+        const targets = [
+          { name: 'Hospital Municipal', pos: [-5.5, 0, 2.5], h: 2.2 },
+          { name: 'Bairro Distante', pos: [5.5, 0, 2.5], h: 1.6 },
+          { name: 'Câmeras Urbanas', pos: [0, 0, -5.2], h: 1.8 }
+        ];
+        const links = targets.map(t => {
+          const b = createBuilding(t.name, t.h, 0x334155); b.position.set(...t.pos); worldGroup.add(b);
+          return createLink(new THREE.Vector3(0, 3.1, 0), new THREE.Vector3(t.pos[0], t.h, t.pos[2]), { color: 0x22c55e, dashed: true });
+        });
+        ctrl.appendChild(makeRow(makeBtn('📡 Emitir Sinal WiMAX (802.16)', 'ctrl-btn primary', () => {
+          logEvent('WMAN (WiMAX / IEEE 802.16): Cobertura metropolitana sem fio.', 'success');
+          spawnWave(new THREE.Vector3(0, 3.1, 0), { color: 0x22c55e, maxRadius: 7.5 });
+          links.forEach(l => spawnPacket(l.curve, { color: 0x22c55e, speed: 0.85 }));
+        })));
+        logEvent('WMAN: MAN sem fio — WiMAX (IEEE 802.16).', 'success');
+      }
+
+      else if (id === 'wan') {
+        setCamera(new THREE.Vector3(0, 8.5, 14.5));
+        const globe = new THREE.Mesh(new THREE.SphereGeometry(3.2, 32, 32), new THREE.MeshStandardMaterial({ color: 0x0c4a6e, roughness: 0.5 }));
+        globe.position.y = 3.4;
+        const wire = new THREE.Mesh(new THREE.SphereGeometry(3.23, 18, 18), new THREE.MeshBasicMaterial({ color: 0x38bdf8, wireframe: true, transparent: true, opacity: 0.18 }));
+        wire.position.y = 3.4;
+        worldGroup.add(globe, wire);
+
+        const pBR = new THREE.Vector3(-1.3, 2.8, 2.95);
+        const pEU = new THREE.Vector3(1.1, 5.1, 2.4);
+        const pUS = new THREE.Vector3(-2.1, 5.2, 1.9);
+        const pAF = new THREE.Vector3(1.8, 2.6, 2.55);
+        const pin = (p, lbl) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 12), matGlow(0xf59e0b, 1.3)); m.position.copy(p); worldGroup.add(m); addLabel(m, lbl, 0.45); };
+        pin(pBR, 'Brasil (Fortaleza/SP)'); pin(pEU, 'Lisboa (EllaLink)'); pin(pUS, 'EUA (Monet)'); pin(pAF, 'Angola (SACS)');
+
+        const c1 = createLink(pBR, pEU, { color: 0x38bdf8, radius: 0.055, arcHeight: 1.1 });
+        const c2 = createLink(pBR, pUS, { color: 0x22c55e, radius: 0.055, arcHeight: 1.0 });
+        const c3 = createLink(pBR, pAF, { color: 0xf59e0b, radius: 0.055, arcHeight: 0.9 });
+        const sat = createSatellite('Satélite WAN'); sat.position.set(4.8, 6.2, 0); worldGroup.add(sat);
+        const c4 = createLink(pBR, sat.position, { color: 0xa855f7, dashed: true });
+
+        ctrl.appendChild(makeRow(makeBtn('🌊 Enviar Tráfego Submarino & Satélite', 'ctrl-btn primary', () => {
+          logEvent('WAN (Comutada): Cabos submarinos EllaLink, Monet e SACS + Satélite ativos!', 'info');
+          spawnPacket(c1.curve, { color: 0x38bdf8, speed: 0.75 });
+          spawnPacket(c2.curve, { color: 0x22c55e, speed: 0.75 });
+          spawnPacket(c3.curve, { color: 0xf59e0b, speed: 0.75 });
+          spawnPacket(c4.curve, { color: 0xa855f7, speed: 0.75 });
+        })));
+        logEvent('WAN: Comutada (Forouzan), roteadores, cabos submarinos e satélites.', 'info');
+      }
+
+      else if (id === 'wwan') {
+        setCamera(new THREE.Vector3(0, 9.5, 14));
+        const tower = createCellTower('Torre 4G/LTE & 5G'); tower.position.set(-4, 0, 0);
+        const sat = createSatellite('Starlink (Satélite)'); sat.position.set(3.8, 5.2, -1);
+        const phone = createPhone('Smartphone 5G', 0x22c55e); phone.position.set(-4, 0, 4);
+        const rural = createBuilding('Área Rural', 1.3, 0x0f766e); rural.position.set(3.8, 0, 2.5);
+        worldGroup.add(tower, sat, phone, rural);
+        const l1 = createLink(new THREE.Vector3(-4, 3.1, 0), new THREE.Vector3(-4, 0.5, 4), { color: 0x22c55e, dashed: true });
+        const l2 = createLink(new THREE.Vector3(3.8, 5.0, -1), new THREE.Vector3(3.8, 1.3, 2.5), { color: 0x38bdf8, dashed: true });
+        ctrl.appendChild(makeRow(makeBtn('🛰 Transmitir 5G + Starlink', 'ctrl-btn primary', () => {
+          logEvent('WWAN: Cobertura nacional/global via 4G/5G e Satélite Starlink.', 'info');
+          spawnPacket(l1.curve, { color: 0x22c55e }); spawnPacket(l2.curve, { color: 0x38bdf8 });
+        })));
+        logEvent('WWAN: WAN sem fio — Celular 4G/5G e Satélite.', 'info');
+      }
+
+      else if (id === 'san') {
+        setCamera(new THREE.Vector3(0, 8.5, 13));
+        const s1 = createServer('Servidor Banco', 0x22c55e); s1.position.set(-4.5, 0, -2);
+        const s2 = createServer('Cluster VMware', 0x22c55e); s2.position.set(-4.5, 0, 2.2);
+        const fc = createSwitch('Switch Fibre Channel', false);
+        const st = createSANStorage('Storage Array (Bloco)'); st.position.set(4.5, 0, 0);
+        worldGroup.add(s1, s2, fc, st);
+        const l1 = createLink(new THREE.Vector3(-4.5, 0.8, -2), new THREE.Vector3(0, 0.3, 0), { color: 0xf59e0b, radius: 0.07 });
+        const l2 = createLink(new THREE.Vector3(-4.5, 0.8, 2.2), new THREE.Vector3(0, 0.3, 0), { color: 0xf59e0b, radius: 0.07 });
+        const l3 = createLink(new THREE.Vector3(0, 0.3, 0), new THREE.Vector3(4.5, 0.8, 0), { color: 0xf59e0b, radius: 0.09 });
+        ctrl.appendChild(makeRow(makeBtn('⚡ I/O Nível de Bloco (Fibre Channel)', 'ctrl-btn primary', () => {
+          logEvent('SAN: Acesso em NÍVEL DE BLOCO por rede dedicada Fibre Channel / iSCSI.', 'warn');
+          spawnPacket(l1.curve, { color: 0xf59e0b, speed: 1.4, onArrive: () => spawnPacket(l3.curve, { color: 0xf59e0b, speed: 1.5 }) });
+          spawnPacket(l2.curve, { color: 0xf59e0b, speed: 1.4 });
+        })));
+        logEvent('SAN: Rede dedicada de altíssima velocidade no data center (Nível de Bloco).', 'warn');
+      }
+
+      else if (id === 'nas') {
+        setCamera(new THREE.Vector3(0, 8.5, 13));
+        const sw = createSwitch('Switch LAN', false);
+        const p1 = createPC('Windows (SMB)', 0x38bdf8); p1.position.set(-4.2, 0, 2.2);
+        const p2 = createPC('Linux (NFS)', 0x22c55e); p2.position.set(-4.2, 0, -2.2);
+        const nas = createNAS('NAS (Nível de Arquivo)'); nas.position.set(4.2, 0, 0);
+        worldGroup.add(sw, p1, p2, nas);
+        const l1 = createLink(new THREE.Vector3(-4.2, 0.3, 2.2), new THREE.Vector3(0, 0.3, 0), { color: 0x38bdf8 });
+        const l2 = createLink(new THREE.Vector3(-4.2, 0.3, -2.2), new THREE.Vector3(0, 0.3, 0), { color: 0x22c55e });
+        const l3 = createLink(new THREE.Vector3(0, 0.3, 0), new THREE.Vector3(4.2, 0.3, 0), { color: 0x38bdf8 });
+        ctrl.appendChild(makeRow(makeBtn('📁 Acessar Arquivo (SMB/NFS)', 'ctrl-btn primary', () => {
+          logEvent('NAS: Acesso em NÍVEL DE ARQUIVO na LAN via SMB e NFS.', 'info');
+          spawnPacket(l1.curve, { color: 0x38bdf8, onArrive: () => spawnPacket(l3.curve, { color: 0x38bdf8 }) });
+          spawnPacket(l2.curve, { color: 0x22c55e });
+        })));
+        logEvent('NAS: Armazenamento conectado à LAN (SMB/NFS).', 'info');
+      }
+
+      else if (id === 'ran') {
+        setCamera(new THREE.Vector3(0, 8.5, 13.5));
+        const phone = createPhone('Smartphone', 0x22c55e); phone.position.set(-5, 0, 2);
+        const small = createAccessPoint('Small Cell (Shopping)'); small.position.set(-2.5, 0, -2.5);
+        const tower = createCellTower('eNodeB (4G) / gNodeB (5G)'); tower.position.set(0, 0, 0);
+        const core = createServer('Núcleo da Operadora', 0x38bdf8); core.position.set(5, 0, 0);
+        worldGroup.add(phone, small, tower, core);
+        const l1 = createLink(new THREE.Vector3(-5, 0.5, 2), new THREE.Vector3(0, 3.1, 0), { color: 0x22c55e, dashed: true });
+        const l2 = createLink(new THREE.Vector3(0, 0.4, 0), new THREE.Vector3(5, 0.4, 0), { color: 0x38bdf8 });
+        ctrl.appendChild(makeRow(makeBtn('📡 Conectar Celular → RAN → Core', 'ctrl-btn primary', () => {
+          logEvent('RAN: Smartphone conecta via rádio (eNodeB/gNodeB) ao núcleo da operadora.', 'success');
+          spawnWave(new THREE.Vector3(0, 3.1, 0), { color: 0x22c55e, maxRadius: 4.5 });
+          spawnPacket(l1.curve, { color: 0x22c55e, onArrive: () => spawnPacket(l2.curve, { color: 0x38bdf8 }) });
+        })));
+        logEvent('RAN: Radio Access Network — eNodeB (4G), gNodeB (5G) e Small Cells.', 'info');
+      }
+
+      else if (id === 'tan') {
+        setCamera(new THREE.Vector3(0, 7, 10));
+        const router = createRouter('Roteador SOHO');
+        const n1 = createLaptop('Notebook 1', 0x38bdf8); n1.position.set(-2.8, 0, 2);
+        const n2 = createLaptop('Notebook 2', 0x22c55e); n2.position.set(2.8, 0, 2);
+        const pr = createNAS('Impressora Rede'); pr.position.set(0, 0, -2.5);
+        worldGroup.add(router, n1, n2, pr);
+        const l1 = createLink(new THREE.Vector3(0, 0.3, 0), new THREE.Vector3(-2.8, 0.3, 2), { color: 0x38bdf8 });
+        createLink(new THREE.Vector3(0, 0.3, 0), new THREE.Vector3(2.8, 0.3, 2), { color: 0x22c55e });
+        const l3 = createLink(new THREE.Vector3(0, 0.3, 0), new THREE.Vector3(0, 0.3, -2.5), { color: 0xa855f7 });
+        ctrl.appendChild(makeRow(makeBtn('🖨 Enviar Trabalho na TAN', 'ctrl-btn primary', () => {
+          logEvent('TAN (SOHO / FCC): Comunicação doméstica Notebook 1 → Roteador → Impressora.', 'info');
+          spawnPacket(l1.curve, { color: 0x38bdf8, reverse: true, onArrive: () => spawnPacket(l3.curve, { color: 0xa855f7 }) });
+        })));
+        logEvent('TAN: Tiny Area Network — rede doméstica/SOHO.', 'info');
+      }
+    }
+
+    // =========================================================================
+    // 8. MÓDULO 2: TOPOLOGIAS FÍSICAS E LÓGICAS (100% FUNCIONAL)
+    // =========================================================================
+    function buildTopologyScene(id) {
+      const ctrl = document.getElementById('dynamic-controls');
+
+      // -----------------------------------------------------------------------
+      // 2.1 BARRAMENTO (BUS)
+      // -----------------------------------------------------------------------
+      if (id === 'bus') {
+        setCamera(new THREE.Vector3(0, 8.5, 13.5));
+        sceneState = { count: 4, stationFail: false, cableBreak: false, termMissing: false };
+
+        const rebuildBus = () => {
+          clearScene();
+          ctrl.innerHTML = '';
+          const half = 5.6;
+
+          // Backbone coaxial
+          if (!sceneState.cableBreak) {
+            createLink(new THREE.Vector3(-half, 0.3, 0), new THREE.Vector3(half, 0.3, 0), { color: 0xf59e0b, radius: 0.085 });
+          } else {
+            createLink(new THREE.Vector3(-half, 0.3, 0), new THREE.Vector3(-0.55, 0.3, 0), { color: 0xef4444, radius: 0.085 });
+            createLink(new THREE.Vector3(0.55, 0.3, 0), new THREE.Vector3(half, 0.3, 0), { color: 0xef4444, radius: 0.085 });
+            const spark = new THREE.Mesh(new THREE.OctahedronGeometry(0.3), matGlow(0xef4444, 2.0));
+            spark.position.set(0, 0.3, 0);
+            worldGroup.add(spark);
+            addLabel(spark, '❌ Cabo Rompido!', 0.7, 'badge-danger');
+          }
+
+          // Terminadores
+          const tL = createTerminator('Terminador Esq.'); tL.position.set(-half - 0.15, 0.3, 0); worldGroup.add(tL);
+          if (!sceneState.termMissing) {
+            const tR = createTerminator('Terminador Dir.'); tR.position.set(half + 0.15, 0.3, 0); worldGroup.add(tR);
+          } else {
+            const openEnd = new THREE.Mesh(new THREE.SphereGeometry(0.22), matGlow(0xef4444, 1.8));
+            openEnd.position.set(half + 0.15, 0.3, 0);
+            worldGroup.add(openEnd);
+            addLabel(openEnd, '⚠️ Sem Terminador (Reflexão!)', 0.7, 'badge-danger');
+          }
+
+          // Estações + Transceivers
+          for (let i = 0; i < sceneState.count; i++) {
+            const x = -4.4 + (i * 8.8) / Math.max(1, sceneState.count - 1);
+            const z = i % 2 === 0 ? 2.6 : -2.6;
+            const failed = sceneState.stationFail && i === 1;
+            const pc = createPC(failed ? `PC ${i + 1} (FALHA)` : `PC ${i + 1}`, 0x38bdf8, {
+              title: `PC ${i + 1}`, role: 'Transceiver no Barramento',
+              desc: failed ? 'Estação desligada — a rede continua operando!' : 'Recebe todos os broadcasts do backbone.'
+            }, failed);
+            pc.position.set(x, 0, z);
+            worldGroup.add(pc);
+
+            // Conector transceiver no cabo
+            const trans = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), matMetal(0x94a3b8));
+            trans.position.set(x, 0.3, 0);
+            worldGroup.add(trans);
+            createLink(new THREE.Vector3(x, 0.3, 0), new THREE.Vector3(x, 0.3, z), { color: failed ? 0xef4444 : 0x64748b, radius: 0.04 });
+          }
+
+          // Controles (DOM + addEventListener)
+          ctrl.appendChild(makeRow(
+            makeBtn('📢 Enviar Broadcast', 'ctrl-btn primary', () => {
+              if (sceneState.cableBreak) {
+                logEvent('❌ FALHA CRÍTICA: Cabo principal rompido! Sinal interrompido na ruptura — rede paralisada.', 'danger');
+                const c = new THREE.LineCurve3(new THREE.Vector3(-4.4, 0.3, 0), new THREE.Vector3(-0.55, 0.3, 0));
+                spawnPacket(c, { color: 0x38bdf8, speed: 1.2, onArrive: () => spawnBurst(new THREE.Vector3(0, 0.3, 0), 0xef4444) });
+                return;
+              }
+              if (sceneState.termMissing) {
+                logEvent('⚠️ REFLEXÃO DE SINAL: Sem terminador na ponta direita! Sinal reflete em ondas caóticas e paralisa a rede.', 'danger');
+                const c = new THREE.LineCurve3(new THREE.Vector3(-4.4, 0.3, 0), new THREE.Vector3(half, 0.3, 0));
+                spawnPacket(c, {
+                  color: 0x38bdf8, speed: 1.1,
+                  onArrive: () => {
+                    spawnBurst(new THREE.Vector3(half, 0.3, 0), 0xef4444);
+                    spawnPacket(c, { color: 0xef4444, speed: 1.5, reverse: true });
+                    spawnWave(new THREE.Vector3(half, 0.3, 0), { color: 0xef4444, maxRadius: 5, speed: 5 });
+                  }
+                });
+                return;
+              }
+              logEvent(sceneState.stationFail
+                ? '✅ Broadcast OK: PC 2 está com falha, mas os demais PCs continuam recebendo normalmente!'
+                : '📢 Broadcast: Sinal se propaga nas duas direções e é absorvido pelos terminadores BNC.', 'success');
+              spawnPacket(new THREE.LineCurve3(new THREE.Vector3(-4.4, 0.3, 0), new THREE.Vector3(-half, 0.3, 0)), { color: 0x38bdf8, speed: 1.2 });
+              spawnPacket(new THREE.LineCurve3(new THREE.Vector3(-4.4, 0.3, 0), new THREE.Vector3(half, 0.3, 0)), { color: 0x38bdf8, speed: 0.9 });
+            }),
+            makeBtn(`➕ Adicionar PC (${sceneState.count}/6)`, 'ctrl-btn', () => {
+              if (sceneState.count < 6) {
+                sceneState.count++;
+                logEvent(`➕ Novo PC ${sceneState.count} conectado ao barramento via transceiver.`, 'info');
+                rebuildBus();
+              } else {
+                logEvent('Limite máximo de 6 estações atingido no laboratório.', 'warn');
+              }
+            })
+          ));
+
+          ctrl.appendChild(makeRow(
+            makeBtn(sceneState.stationFail ? '✅ Restaurar PC 2' : '💻 Falha de Estação', `ctrl-btn warn ${sceneState.stationFail ? 'active' : ''}`, () => {
+              sceneState.stationFail = !sceneState.stationFail;
+              logEvent(sceneState.stationFail ? 'PC 2 desligado — teste o Broadcast para ver que a rede não cai!' : 'PC 2 restaurado.', 'warn');
+              rebuildBus();
+            }),
+            makeBtn(sceneState.cableBreak ? '🔧 Emendar Cabo' : '✂️ Romper Cabo Principal', `ctrl-btn danger ${sceneState.cableBreak ? 'active' : ''}`, () => {
+              sceneState.cableBreak = !sceneState.cableBreak;
+              logEvent(sceneState.cableBreak ? '❌ Cabo principal rompido! Toda a comunicação foi paralisada.' : '✅ Cabo principal restaurado.', sceneState.cableBreak ? 'danger' : 'success');
+              rebuildBus();
+            }),
+            makeBtn(sceneState.termMissing ? '🔌 Recolocar Terminador' : '🔌 Remover Terminador', `ctrl-btn danger ${sceneState.termMissing ? 'active' : ''}`, () => {
+              sceneState.termMissing = !sceneState.termMissing;
+              logEvent(sceneState.termMissing ? '⚠️ Terminador direito removido! Sinais vão refletir.' : '✅ Terminador recolocado.', sceneState.termMissing ? 'danger' : 'success');
+              rebuildBus();
+            })
+          ));
+        };
+
+        rebuildBus();
+        logEvent('Barramento: Cabo coaxial compartilhado com terminadores nas extremidades.', 'info');
+      }
+
+      // -----------------------------------------------------------------------
+      // 2.2 ANEL / TOKEN RING
+      // -----------------------------------------------------------------------
+      else if (id === 'ring') {
+        setCamera(new THREE.Vector3(0, 10.5, 13.5));
+        sceneState = { dualRing: false, linkFail: false, tokenIdx: 0, tokenT: 0 };
+
+        const rebuildRing = () => {
+          clearScene();
+          ctrl.innerHTML = '';
+          const n = 5, R = 4.6;
+          const nodes = [];
+
+          for (let i = 0; i < n; i++) {
+            const ang = (i * Math.PI * 2) / n - Math.PI / 2;
+            const pos = new THREE.Vector3(Math.cos(ang) * R, 0, Math.sin(ang) * R);
+            const pc = createPC(`Estação ${i + 1}`, 0x38bdf8);
+            pc.position.copy(pos);
+            worldGroup.add(pc);
+            nodes.push(pos);
+          }
+
+          const outerLinks = [];
+          const innerLinks = [];
+          for (let i = 0; i < n; i++) {
+            const next = (i + 1) % n;
+            const broken = sceneState.linkFail && i === 1;
+            const p1 = nodes[i].clone().setY(0.35);
+            const p2 = nodes[next].clone().setY(0.35);
+            outerLinks.push(createLink(p1, p2, { color: broken ? 0xef4444 : 0x38bdf8, radius: 0.055 }));
+            if (broken) {
+              const mid = p1.clone().add(p2).multiplyScalar(0.5);
+              const xM = new THREE.Mesh(new THREE.OctahedronGeometry(0.3), matGlow(0xef4444, 2.0));
+              xM.position.copy(mid);
+              worldGroup.add(xM);
+              addLabel(xM, '❌ Enlace Rompido', 0.65, 'badge-danger');
+            }
+            if (sceneState.dualRing) {
+              const q1 = p1.clone().multiplyScalar(0.82).setY(0.35);
+              const q2 = p2.clone().multiplyScalar(0.82).setY(0.35);
+              innerLinks.push(createLink(q1, q2, { color: 0x22c55e, radius: 0.045, dashed: true }));
+            }
+          }
+
+          const tokenMesh = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.075, 10, 22), matGlow(0xfbbf24, 1.5));
+          tokenMesh.rotation.x = Math.PI / 2;
+          worldGroup.add(tokenMesh);
+          addLabel(tokenMesh, '🪙 TOKEN', 0.55, 'badge-warn');
+
+          animCallbacks.push((dt) => {
+            if (sceneState.linkFail && !sceneState.dualRing) return;
+            sceneState.tokenT += dt * 0.75;
+            if (sceneState.tokenT >= 1) {
+              sceneState.tokenT = 0;
+              sceneState.tokenIdx = (sceneState.tokenIdx + 1) % n;
+            }
+            const pt = outerLinks[sceneState.tokenIdx].curve.getPoint(sceneState.tokenT);
+            tokenMesh.position.set(pt.x, pt.y + 0.25, pt.z);
+          });
+
+          const sendRingFrame = (orphan) => {
+            if (sceneState.linkFail && !sceneState.dualRing) {
+              logEvent('❌ ANEL SIMPLES PARALISADO: Falha em um enlace derrubou toda a rede!', 'danger');
+              spawnBurst(nodes[1].clone().add(nodes[2]).multiplyScalar(0.5).setY(0.4), 0xef4444);
+              return;
+            }
+            if (sceneState.linkFail && sceneState.dualRing) {
+              logEvent('✅ ANEL DUPLO (FDDI): Loopback ativado! Quadro contorna a falha pelo anel secundário em sentido reverso!', 'success');
+              let step = 0;
+              const revOrder = [0, 4, 3, 2];
+              const hopRev = () => {
+                if (step >= revOrder.length) return;
+                spawnPacket(innerLinks[revOrder[step]].curve, { color: 0x22c55e, speed: 1.1, reverse: true, onArrive: () => { step++; hopRev(); } });
+              };
+              hopRev();
+              return;
+            }
+            logEvent(orphan
+              ? '🔄 Quadro SEM destinatário: percorreu todo o anel e foi retirado pela Estação 1 (origem) para evitar circulação infinita!'
+              : '🪙 Token capturado pela Estação 1! Quadro entregue à Estação 3 nó a nó sem colisões.', orphan ? 'warn' : 'success');
+            let step = 0;
+            const hops = orphan ? n : 2;
+            const nextHop = () => {
+              if (step >= hops) {
+                if (orphan) spawnBurst(nodes[0].clone().setY(0.6), 0xf59e0b);
+                return;
+              }
+              spawnPacket(outerLinks[step].curve, { color: orphan ? 0xf59e0b : 0x22c55e, speed: 1.15, onArrive: () => { step++; nextHop(); } });
+            };
+            nextHop();
+          };
+
+          // Seletor Anel Simples vs Duplo
+          const sub = document.createElement('div');
+          sub.className = 'sub-selector';
+          sub.appendChild(makeBtn('⭕ Anel Simples', `sub-btn ${!sceneState.dualRing ? 'active' : ''}`, () => { sceneState.dualRing = false; rebuildRing(); }));
+          sub.appendChild(makeBtn('🛡 Anel Duplo (FDDI)', `sub-btn ${sceneState.dualRing ? 'active' : ''}`, () => { sceneState.dualRing = true; rebuildRing(); }));
+          ctrl.appendChild(sub);
+
+          ctrl.appendChild(makeRow(
+            makeBtn('📦 Enviar Quadro (Token)', 'ctrl-btn primary', () => sendRingFrame(false)),
+            makeBtn('🔄 Quadro sem Destinatário', 'ctrl-btn warn', () => sendRingFrame(true))
+          ));
+          ctrl.appendChild(makeRow(
+            makeBtn(sceneState.linkFail ? '🔧 Restaurar Enlace' : '✂️ Simular Falha de Enlace', `ctrl-btn danger ${sceneState.linkFail ? 'active' : ''}`, () => {
+              sceneState.linkFail = !sceneState.linkFail;
+              logEvent(sceneState.linkFail
+                ? (sceneState.dualRing ? '⚠️ Falha no anel primário — Anel Duplo pronto para contorno!' : '❌ Enlace rompido no Anel Simples — rede paralisada!')
+                : '✅ Enlace restaurado.', sceneState.linkFail ? 'danger' : 'success');
+              rebuildRing();
+            })
+          ));
+        };
+
+        rebuildRing();
+        logEvent('Anel / Token Ring: Tráfego unidirecional determinístico sem colisões.', 'info');
+      }
+
+      // -----------------------------------------------------------------------
+      // 2.3 ESTRELA (DIVIDIDA: HUB vs SWITCH)
+      // -----------------------------------------------------------------------
+      else if (id === 'star') {
+        setCamera(new THREE.Vector3(0, 9.5, 13.8));
+        sceneState = { device: 'switch', logicOverlay: false, periphFail: false, centerFail: false };
+
+        const rebuildStar = () => {
+          clearScene();
+          ctrl.innerHTML = '';
+          const isHub = sceneState.device === 'hub';
+
+          const center = createSwitch(
+            sceneState.centerFail ? '❌ Nó Central OFF (SPOF)' : (isHub ? 'HUB (Lógica Barramento)' : 'SWITCH (Lógica Estrela)'),
+            isHub,
+            { title: isHub ? 'Hub' : 'Switch', role: 'Ponto Único de Falha (SPOF)', desc: isHub ? 'Broadcast físico para todas as portas.' : 'Encaminhamento unicast via tabela MAC.' },
+            sceneState.centerFail
+          );
+          worldGroup.add(center);
+
+          const macs = ['AA:11', 'BB:22', 'CC:33', 'DD:44', 'EE:55'];
+          const links = [];
+          for (let i = 0; i < 5; i++) {
+            const ang = (i * Math.PI * 2) / 5 - Math.PI / 2;
+            const p = new THREE.Vector3(Math.cos(ang) * 4.9, 0, Math.sin(ang) * 4.9);
+            const pFail = sceneState.periphFail && i === 2;
+            const pc = createPC(`PC ${i + 1} [${macs[i]}]`, 0x38bdf8, null, pFail);
+            pc.position.copy(p);
+            worldGroup.add(pc);
+            links.push(createLink(new THREE.Vector3(0, 0.3, 0), new THREE.Vector3(p.x, 0.3, p.z), {
+              color: (pFail || sceneState.centerFail) ? 0xef4444 : (isHub ? 0xf59e0b : 0x22c55e)
+            }));
+          }
+
+          if (isHub && sceneState.logicOverlay) {
+            createLink(new THREE.Vector3(-4.8, 1.3, 0), new THREE.Vector3(4.8, 1.3, 0), { color: 0xf59e0b, radius: 0.095 });
+          }
+
+          // 1º Passo: Seletor de Dispositivo Central
+          const sub = document.createElement('div');
+          sub.className = 'sub-selector';
+          sub.appendChild(makeBtn('🟠 Hub (Lógica Barramento)', `sub-btn ${isHub ? 'active-warn' : ''}`, () => {
+            sceneState.device = 'hub'; sceneState.logicOverlay = false; rebuildStar();
+            logEvent('Estrela com HUB: Replica quadros para todas as portas (broadcast/colisões).', 'warn');
+          }));
+          sub.appendChild(makeBtn('🟢 Switch (Lógica Estrela)', `sub-btn ${!isHub ? 'active' : ''}`, () => {
+            sceneState.device = 'switch'; sceneState.logicOverlay = false; rebuildStar();
+            logEvent('Estrela com SWITCH: Encaminha apenas à porta de destino via tabela MAC.', 'success');
+          }));
+          ctrl.appendChild(sub);
+
+          // 2º Passo: Botões específicos do dispositivo escolhido
+          if (isHub) {
+            ctrl.appendChild(makeRow(
+              makeBtn('📢 Enviar Quadro (Broadcast)', 'ctrl-btn primary', () => {
+                if (sceneState.centerFail) { logEvent('❌ HUB OFF (SPOF): Toda a rede Estrela parou!', 'danger'); spawnBurst(new THREE.Vector3(0, 0.4, 0), 0xef4444); return; }
+                logEvent('📢 HUB: PC 1 → Hub → Broadcast físico replicado para TODAS as portas!', 'warn');
+                spawnPacket(links[0].curve, {
+                  color: 0xf59e0b, speed: 1.0, reverse: true,
+                  onArrive: () => {
+                    spawnWave(new THREE.Vector3(0, 0.3, 0), { color: 0xf59e0b, maxRadius: 4.8 });
+                    [1, 2, 3, 4].forEach(idx => { if (!(sceneState.periphFail && idx === 2)) spawnPacket(links[idx].curve, { color: 0xf59e0b, speed: 1.0 }); });
+                  }
+                });
+              }),
+              makeBtn('💥 Simular Colisão no Hub', 'ctrl-btn danger', () => {
+                if (sceneState.centerFail) { logEvent('❌ HUB OFF (SPOF)!', 'danger'); return; }
+                logEvent('💥 COLISÃO NO HUB: PC 1 e PC 3 transmitiram juntos → Sinal JAM disparado!', 'danger');
+                spawnPacket(links[0].curve, { color: 0x38bdf8, speed: 1.1, reverse: true });
+                spawnPacket(links[2].curve, {
+                  color: 0x22c55e, speed: 1.1, reverse: true,
+                  onArrive: () => { spawnBurst(new THREE.Vector3(0, 0.4, 0), 0xef4444); spawnWave(new THREE.Vector3(0, 0.35, 0), { color: 0xef4444, maxRadius: 5.5, speed: 5 }); }
+                });
+              })
+            ));
+            ctrl.appendChild(makeRow(
+              makeBtn(sceneState.logicOverlay ? '✨ Lógica Barramento: ON' : '👁 Ver Lógica Barramento', `ctrl-btn ${sceneState.logicOverlay ? 'toggle-on' : ''}`, () => {
+                sceneState.logicOverlay = !sceneState.logicOverlay; rebuildStar();
+              })
+            ));
+          } else {
+            ctrl.appendChild(makeRow(
+              makeBtn('🎯 Unicast (Tabela MAC)', 'ctrl-btn primary', () => {
+                if (sceneState.centerFail) { logEvent('❌ SWITCH OFF (SPOF): Toda a rede parou!', 'danger'); spawnBurst(new THREE.Vector3(0, 0.4, 0), 0xef4444); return; }
+                logEvent('🎯 SWITCH: PC 1 → Switch (MAC DD:44) → Encaminhado EXCLUSIVAMENTE para PC 4!', 'success');
+                spawnPacket(links[0].curve, { color: 0x22c55e, speed: 1.1, reverse: true, onArrive: () => spawnPacket(links[3].curve, { color: 0x22c55e, speed: 1.1 }) });
+              }),
+              makeBtn('⚡ Tráfego Simultâneo (0 Colisão)', 'ctrl-btn toggle-on', () => {
+                if (sceneState.centerFail) { logEvent('❌ SWITCH OFF (SPOF)!', 'danger'); return; }
+                logEvent('⚡ SWITCH: PC 1→PC 4 e PC 2→PC 5 trafegam simultaneamente SEM COLISÃO!', 'success');
+                spawnPacket(links[0].curve, { color: 0x22c55e, speed: 1.0, reverse: true, onArrive: () => spawnPacket(links[3].curve, { color: 0x22c55e, speed: 1.0 }) });
+                spawnPacket(links[1].curve, { color: 0x38bdf8, speed: 1.0, reverse: true, onArrive: () => spawnPacket(links[4].curve, { color: 0x38bdf8, speed: 1.0 }) });
+              })
+            ));
+            const tbl = document.createElement('table');
+            tbl.className = 'mac-table';
+            tbl.innerHTML = `<thead><tr><th>Porta</th><th>Estação</th><th>MAC</th></tr></thead>
+              <tbody><tr><td>P1</td><td>PC 1</td><td>AA:11</td></tr><tr><td>P2</td><td>PC 2</td><td>BB:22</td></tr>
+              <tr><td>P3</td><td>PC 3</td><td>CC:33</td></tr><tr><td>P4</td><td>PC 4</td><td>DD:44</td></tr><tr><td>P5</td><td>PC 5</td><td>EE:55</td></tr></tbody>`;
+            ctrl.appendChild(tbl);
+          }
+
+          ctrl.appendChild(makeRow(
+            makeBtn(sceneState.periphFail ? '✅ Restaurar PC 3' : '💻 Falha PC Periférico', `ctrl-btn warn ${sceneState.periphFail ? 'active' : ''}`, () => {
+              sceneState.periphFail = !sceneState.periphFail;
+              logEvent(sceneState.periphFail ? 'PC 3 isolado — demais estações continuam operando!' : 'PC 3 restaurado.', 'warn');
+              rebuildStar();
+            }),
+            makeBtn(sceneState.centerFail ? '🔧 Restaurar Central' : `💥 Falha ${isHub ? 'Hub' : 'Switch'} (SPOF)`, `ctrl-btn danger ${sceneState.centerFail ? 'active' : ''}`, () => {
+              sceneState.centerFail = !sceneState.centerFail;
+              logEvent(sceneState.centerFail ? '❌ PONTO ÚNICO DE FALHA (SPOF): Nó central caiu — toda a rede parou!' : '✅ Nó central restaurado.', sceneState.centerFail ? 'danger' : 'success');
+              rebuildStar();
+            })
+          ));
+        };
+
+        rebuildStar();
+        logEvent('Estrela: Escolha entre Hub (lógica barramento) ou Switch (lógica estrela).', 'info');
+      }
+
+      // -----------------------------------------------------------------------
+      // 2.4 MESH & FULL MESH
+      // -----------------------------------------------------------------------
+      else if (id === 'mesh') {
+        setCamera(new THREE.Vector3(0, 10.5, 14.5));
+        sceneState = { n: 5, fullMesh: true, directBroken: false };
+
+        const rebuildMesh = () => {
+          clearScene();
+          ctrl.innerHTML = '';
+          const n = sceneState.n;
+          const R = 4.8;
+          const nodes = [];
+
+          for (let i = 0; i < n; i++) {
+            const ang = (i * Math.PI * 2) / n - Math.PI / 2;
+            const pos = new THREE.Vector3(Math.cos(ang) * R, 0, Math.sin(ang) * R);
+            const r = createRouter(`Nó ${i + 1}`);
+            r.position.copy(pos);
+            worldGroup.add(r);
+            nodes.push(pos);
+          }
+
+          let countLinks = 0;
+          const linkMap = {};
+          for (let i = 0; i < n; i++) {
+            for (let j = i + 1; j < n; j++) {
+              const isAdj = (j === i + 1) || (i === 0 && j === n - 1);
+              const isDiag = (j - i === 2);
+              if (sceneState.fullMesh || isAdj || isDiag) {
+                const broken = sceneState.directBroken && i === 0 && j === 2;
+                const l = createLink(nodes[i].clone().setY(0.35), nodes[j].clone().setY(0.35), {
+                  color: broken ? 0xef4444 : 0x38bdf8, radius: 0.042, dashed: broken
+                });
+                linkMap[`${i}-${j}`] = l;
+                countLinks++;
+              }
+            }
+          }
+
+          const formulaTotal = (n * (n - 1)) / 2;
+          const pill = document.createElement('div');
+          pill.className = 'formula-pill';
+          pill.innerHTML = `C = n(n-1)/2 = ${n}×${n - 1}/2 = <strong>${formulaTotal} enlaces</strong> ${sceneState.fullMesh ? '(Full Mesh)' : `(Partial: ${countLinks})`}`;
+          ctrl.appendChild(pill);
+
+          const sub = document.createElement('div');
+          sub.className = 'sub-selector';
+          sub.appendChild(makeBtn('🕸 Full Mesh', `sub-btn ${sceneState.fullMesh ? 'active' : ''}`, () => { sceneState.fullMesh = true; rebuildMesh(); }));
+          sub.appendChild(makeBtn('🔗 Partial Mesh', `sub-btn ${!sceneState.fullMesh ? 'active' : ''}`, () => { sceneState.fullMesh = false; rebuildMesh(); }));
+          ctrl.appendChild(sub);
+
+          const slRow = document.createElement('div');
+          slRow.className = 'slider-row';
+          slRow.innerHTML = `<div class="slider-header"><span>Número de Nós (n)</span><span>${n} nós</span></div>`;
+          const inp = document.createElement('input');
+          inp.type = 'range'; inp.min = '3'; inp.max = '8'; inp.step = '1'; inp.value = String(n);
+          inp.addEventListener('input', (e) => { sceneState.n = parseInt(e.target.value, 10); rebuildMesh(); });
+          slRow.appendChild(inp);
+          ctrl.appendChild(slRow);
+
+          const sendAltRoute = () => {
+            logEvent('✅ ROTA ALTERNATIVA ATIVADA: Enlace Nó 1–Nó 3 rompido! Redirecionando via Nó 1 → Nó 2 → Nó 3!', 'success');
+            const c1 = linkMap['0-1']?.curve || new THREE.LineCurve3(nodes[0].clone().setY(0.35), nodes[1].clone().setY(0.35));
+            const c2 = linkMap['1-2']?.curve || new THREE.LineCurve3(nodes[1].clone().setY(0.35), nodes[2].clone().setY(0.35));
+            spawnPacket(c1, { color: 0x22c55e, speed: 1.0, onArrive: () => spawnPacket(c2, { color: 0x22c55e, speed: 1.0 }) });
+          };
+
+          ctrl.appendChild(makeRow(
+            makeBtn('📦 Enviar Pacote (Nó 1 → Nó 3)', 'ctrl-btn primary', () => {
+              if (!sceneState.directBroken && linkMap['0-2']) {
+                logEvent('Mesh: Pacote enviado pela rota direta Nó 1 → Nó 3.', 'info');
+                spawnPacket(linkMap['0-2'].curve, { color: 0x38bdf8, speed: 1.0 });
+              } else {
+                sendAltRoute();
+              }
+            })
+          ));
+
+          ctrl.appendChild(makeRow(
+            makeBtn('✂️ Romper Enlace Direto', `ctrl-btn danger ${sceneState.directBroken ? 'active' : ''}`, () => {
+              sceneState.directBroken = true;
+              rebuildMesh();
+              sendAltRoute();
+            }),
+            makeBtn('🔧 Restaurar Enlaces', 'ctrl-btn', () => {
+              sceneState.directBroken = false;
+              logEvent('✅ Todos os enlaces da malha restaurados.', 'info');
+              rebuildMesh();
+            })
+          ));
+        };
+
+        rebuildMesh();
+        logEvent('Full Mesh: Todos ligados a todos — C = n(n-1)/2.', 'info');
+      }
+
+      // -----------------------------------------------------------------------
+      // 2.5 ÁRVORE (HIERÁRQUICA)
+      // -----------------------------------------------------------------------
+      else if (id === 'tree') {
+        setCamera(new THREE.Vector3(0, 10, 15.5));
+        sceneState = { subFail: false, coreFail: false };
+
+        const rebuildTree = () => {
+          clearScene();
+          ctrl.innerHTML = '';
+
+          const corePos = new THREE.Vector3(0, 4.4, -2.5);
+          const core = createSwitch(sceneState.coreFail ? '❌ Switch Core OFF' : 'Switch Core (Raiz)', false, null, sceneState.coreFail);
+          core.position.copy(corePos);
+          worldGroup.add(core);
+
+          const distPos = [new THREE.Vector3(-4.2, 2.0, 0), new THREE.Vector3(4.2, 2.0, 0)];
+          const coreLinks = [];
+          const accessLinks = [[], []];
+
+          distPos.forEach((dp, dIdx) => {
+            const subDead = sceneState.subFail && dIdx === 0;
+            const dSw = createSwitch(subDead ? '❌ Dist. Esq. OFF' : `Distribuição ${dIdx === 0 ? 'Esq.' : 'Dir.'}`, false, null, subDead);
+            dSw.position.copy(dp);
+            worldGroup.add(dSw);
+
+            const upColor = (sceneState.coreFail || subDead) ? 0xef4444 : 0x38bdf8;
+            coreLinks.push(createLink(corePos.clone().add(new THREE.Vector3(0, 0.25, 0)), dp.clone().add(new THREE.Vector3(0, 0.25, 0)), { color: upColor, dashed: sceneState.coreFail }));
+
+            [-1.7, 1.7].forEach((ox, pIdx) => {
+              const pPos = new THREE.Vector3(dp.x + ox, 0, 3.2);
+              const pc = createPC(`PC ${dIdx * 2 + pIdx + 1}`, 0x22c55e, null, subDead);
+              pc.position.copy(pPos);
+              worldGroup.add(pc);
+              accessLinks[dIdx].push(createLink(dp.clone().add(new THREE.Vector3(0, 0.25, 0)), pPos.clone().add(new THREE.Vector3(0, 0.25, 0)), { color: subDead ? 0xef4444 : 0x22c55e }));
+            });
+          });
+
+          ctrl.appendChild(makeRow(
+            makeBtn('📦 Enviar Tráfego Hierárquico', 'ctrl-btn primary', () => {
+              if (sceneState.subFail) {
+                logEvent('⚠️ Sub-ramo esquerdo isolado! Ramo direito segue operando internamente.', 'warn');
+                spawnPacket(accessLinks[1][0].curve, { color: 0x22c55e, speed: 1.0, reverse: true, onArrive: () => spawnPacket(accessLinks[1][1].curve, { color: 0x22c55e, speed: 1.0 }) });
+                return;
+              }
+              if (sceneState.coreFail) {
+                logEvent('❌ FALHA NO CORE (RAIZ): Pacote sobe até Distribuição Esq., mas é bloqueado ao tentar cruzar pelo Core!', 'danger');
+                spawnPacket(accessLinks[0][0].curve, {
+                  color: 0x38bdf8, speed: 1.0, reverse: true,
+                  onArrive: () => spawnPacket(coreLinks[0].curve, { color: 0xef4444, speed: 1.0, reverse: true, onArrive: () => spawnBurst(corePos.clone().add(new THREE.Vector3(0, 0.3, 0)), 0xef4444) })
+                });
+                return;
+              }
+              logEvent('🌳 Árvore: PC 1 → Distribuição Esq. → Switch Core → Distribuição Dir. → PC 4!', 'success');
+              spawnPacket(accessLinks[0][0].curve, {
+                color: 0x22c55e, speed: 1.1, reverse: true,
+                onArrive: () => spawnPacket(coreLinks[0].curve, {
+                  color: 0x38bdf8, speed: 1.1, reverse: true,
+                  onArrive: () => spawnPacket(coreLinks[1].curve, {
+                    color: 0x38bdf8, speed: 1.1,
+                    onArrive: () => spawnPacket(accessLinks[1][1].curve, { color: 0x22c55e, speed: 1.1 })
+                  })
+                })
+              });
+            })
+          ));
+
+          ctrl.appendChild(makeRow(
+            makeBtn(sceneState.subFail ? '✅ Restaurar Sub-ramo' : '🌿 Falha Sub-ramo Esq.', `ctrl-btn warn ${sceneState.subFail ? 'active' : ''}`, () => {
+              sceneState.subFail = !sceneState.subFail;
+              logEvent(sceneState.subFail ? 'Sub-ramo esquerdo falhou — falha isolada sem afetar o ramo direito!' : 'Sub-ramo esquerdo restaurado.', 'warn');
+              rebuildTree();
+            }),
+            makeBtn(sceneState.coreFail ? '🔧 Restaurar Core' : '💥 Falha no Switch Core', `ctrl-btn danger ${sceneState.coreFail ? 'active' : ''}`, () => {
+              sceneState.coreFail = !sceneState.coreFail;
+              logEvent(sceneState.coreFail ? '❌ Switch Core (Raiz) desligado! Comunicação entre sub-ramos bloqueada.' : '✅ Switch Core restaurado.', sceneState.coreFail ? 'danger' : 'success');
+              rebuildTree();
+            })
+          ));
+        };
+
+        rebuildTree();
+        logEvent('Árvore (Hierárquica): Core → Distribuição → Acesso.', 'info');
+      }
+
+      // -----------------------------------------------------------------------
+      // 2.6 FÍSICA VS. LÓGICA E HÍBRIDA
+      // -----------------------------------------------------------------------
+      else if (id === 'physlog') {
+        setCamera(new THREE.Vector3(0, 9.5, 13.8));
+        sceneState = { scenario: 'hub', showLogic: true, tokenT: 0, tokenIdx: 0 };
+
+        const rebuildPL = () => {
+          clearScene();
+          ctrl.innerHTML = '';
+          const sc = sceneState.scenario;
+          const physLinks = [];
+          const logicCurves = [];
+
+          if (sc === 'hybrid') {
+            const core = createRouter('Roteador Central (Híbrida)'); core.position.set(0, 0, -2.5);
+            const sw = createSwitch('Estrela (Acesso)', false); sw.position.set(-4.5, 0, 1.5);
+            const p1 = createPC('PC Estrela 1'); p1.position.set(-6.2, 0, 4.0);
+            const p2 = createPC('PC Estrela 2'); p2.position.set(-2.8, 0, 4.0);
+            const p3 = createPC('PC Bus 1'); p3.position.set(2.2, 0, 3.8);
+            const p4 = createPC('PC Bus 2'); p4.position.set(5.4, 0, 3.8);
+            const r1 = createPC('Anel 1', 0xa855f7); r1.position.set(3.8, 0, -3.5);
+            const r2 = createPC('Anel 2', 0xa855f7); r2.position.set(5.8, 0, -1.2);
+            worldGroup.add(core, sw, p1, p2, p3, p4, r1, r2);
+
+            physLinks.push(createLink(core.position.clone().setY(0.3), sw.position.clone().setY(0.3), { color: 0x38bdf8 }));
+            physLinks.push(createLink(sw.position.clone().setY(0.3), p1.position.clone().setY(0.3), { color: 0x22c55e }));
+            physLinks.push(createLink(sw.position.clone().setY(0.3), p2.position.clone().setY(0.3), { color: 0x22c55e }));
+            createLink(core.position.clone().setY(0.3), new THREE.Vector3(3.8, 0.3, 1.5), { color: 0xf59e0b });
+            physLinks.push(createLink(new THREE.Vector3(1.5, 0.3, 1.5), new THREE.Vector3(6.2, 0.3, 1.5), { color: 0xf59e0b, radius: 0.085 }));
+            createLink(new THREE.Vector3(2.2, 0.3, 1.5), p3.position.clone().setY(0.3), { color: 0xf59e0b });
+            createLink(new THREE.Vector3(5.4, 0.3, 1.5), p4.position.clone().setY(0.3), { color: 0xf59e0b });
+            createLink(core.position.clone().setY(0.3), r1.position.clone().setY(0.3), { color: 0xa855f7 });
+            createLink(r1.position.clone().setY(0.3), r2.position.clone().setY(0.3), { color: 0xa855f7 });
+            createLink(r2.position.clone().setY(0.3), core.position.clone().setY(0.3), { color: 0xa855f7 });
+          } else {
+            const center = sc === 'hub' ? createSwitch('HUB (Física Estrela)', true)
+              : sc === 'mau' ? createMAU('MAU (Física Estrela)')
+              : createSwitch('SWITCH (Física Estrela)', false);
+            worldGroup.add(center);
+
+            const pcs = [];
+            for (let i = 0; i < 4; i++) {
+              const ang = (i * Math.PI * 2) / 4 + Math.PI / 4;
+              const p = new THREE.Vector3(Math.cos(ang) * 4.5, 0, Math.sin(ang) * 4.5);
+              const pc = createPC(`PC ${i + 1}`, 0x38bdf8);
+              pc.position.copy(p);
+              worldGroup.add(pc);
+              physLinks.push(createLink(new THREE.Vector3(0, 0.3, 0), new THREE.Vector3(p.x, 0.3, p.z), { color: 0x64748b }));
+              pcs.push(p);
+            }
+
+            if (sceneState.showLogic) {
+              if (sc === 'hub') {
+                const busL = createLink(new THREE.Vector3(-4.5, 1.35, 0), new THREE.Vector3(4.5, 1.35, 0), { color: 0xf59e0b, radius: 0.09 });
+                logicCurves.push(busL.curve);
+              } else if (sc === 'mau') {
+                for (let i = 0; i < 4; i++) {
+                  const rl = createLink(pcs[i].clone().setY(1.35), pcs[(i + 1) % 4].clone().setY(1.35), { color: 0xa855f7, radius: 0.08 });
+                  logicCurves.push(rl.curve);
+                }
+                const tok = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.07, 10, 20), matGlow(0xfbbf24, 1.5));
+                tok.rotation.x = Math.PI / 2;
+                worldGroup.add(tok);
+                addLabel(tok, '🪙 Token (Anel Lógico)', 0.5, 'badge-warn');
+                animCallbacks.push((dt) => {
+                  sceneState.tokenT += dt * 0.8;
+                  if (sceneState.tokenT >= 1) { sceneState.tokenT = 0; sceneState.tokenIdx = (sceneState.tokenIdx + 1) % 4; }
+                  const pt = logicCurves[sceneState.tokenIdx].getPoint(sceneState.tokenT);
+                  tok.position.set(pt.x, pt.y + 0.15, pt.z);
+                });
+              } else {
+                pcs.forEach(p => {
+                  const sl = createLink(new THREE.Vector3(0, 1.35, 0), p.clone().setY(1.35), { color: 0x22c55e, radius: 0.07 });
+                  logicCurves.push(sl.curve);
+                });
+              }
+            }
+          }
+
+          // 4 Cenários clicáveis
+          ctrl.appendChild(makeRow(
+            makeBtn('Hub → Bus', `ctrl-btn ${sc === 'hub' ? 'primary' : ''}`, () => { sceneState.scenario = 'hub'; logEvent('Estrela Física com HUB → Topologia LÓGICA Barramento (broadcast).', 'warn'); rebuildPL(); }),
+            makeBtn('MAU → Anel', `ctrl-btn ${sc === 'mau' ? 'primary' : ''}`, () => { sceneState.scenario = 'mau'; logEvent('Estrela Física com MAU (Token Ring) → Topologia LÓGICA Anel!', 'purple'); rebuildPL(); }),
+            makeBtn('Switch → Estrela', `ctrl-btn ${sc === 'sw' ? 'primary' : ''}`, () => { sceneState.scenario = 'sw'; logEvent('Estrela Física com SWITCH → Topologia LÓGICA Estrela (MAC).', 'success'); rebuildPL(); }),
+            makeBtn('Híbrida', `ctrl-btn ${sc === 'hybrid' ? 'primary' : ''}`, () => { sceneState.scenario = 'hybrid'; logEvent('Topologia Híbrida: combina Estrela + Barramento + Anel.', 'info'); rebuildPL(); })
+          ));
+
+          // Toggle independente Física vs Física + Lógica
+          if (sc !== 'hybrid') {
+            ctrl.appendChild(makeRow(
+              makeBtn(sceneState.showLogic ? '✨ Visão: Física + Lógica' : '🔌 Visão: Física Apenas', `ctrl-btn ${sceneState.showLogic ? 'toggle-on' : ''}`, () => {
+                sceneState.showLogic = !sceneState.showLogic;
+                logEvent(sceneState.showLogic ? 'Exibindo fluxo LÓGICO sobreposto ao cabeamento físico.' : 'Exibindo apenas o cabeamento FÍSICO (Estrela).', 'info');
+                rebuildPL();
+              })
+            ));
+          }
+
+          ctrl.appendChild(makeRow(
+            makeBtn('📦 Simular Fluxo de Dados', 'ctrl-btn primary', () => {
+              if (sc === 'hybrid') {
+                logEvent('Híbrida: Tráfego circulando entre os segmentos Estrela, Barramento e Anel.', 'info');
+                physLinks.forEach(l => spawnPacket(l.curve, { color: 0x38bdf8, speed: 1.0 }));
+              } else if (sc === 'hub') {
+                logEvent('Hub: Broadcast físico para todas as portas (comportamento lógico de barramento).', 'warn');
+                physLinks.forEach(l => spawnPacket(l.curve, { color: 0xf59e0b, speed: 1.0 }));
+              } else if (sc === 'mau') {
+                logEvent('MAU: Dados circulam nó a nó no anel lógico apesar do cabo físico em estrela.', 'purple');
+                if (logicCurves.length) logicCurves.forEach(c => spawnPacket(c, { color: 0xa855f7, speed: 1.0 }));
+                else physLinks.forEach(l => spawnPacket(l.curve, { color: 0xa855f7, speed: 1.0 }));
+              } else {
+                logEvent('Switch: Encaminhamento ponto-a-ponto dedicado PC 1 → Switch → PC 2.', 'success');
+                spawnPacket(physLinks[0].curve, { color: 0x22c55e, reverse: true, onArrive: () => spawnPacket(physLinks[1].curve, { color: 0x22c55e }) });
+              }
+            })
+          ));
+        };
+
+        rebuildPL();
+        logEvent('Física vs. Lógica: Estrela física com Hub = lógica barramento.', 'warn');
+      }
+    }
+
+    // =========================================================================
+    // 9. MÓDULO 3: CONEXÕES FÍSICAS E ARQUITETURAS (100% FUNCIONAL)
+    // =========================================================================
+    function buildConnectionScene(id) {
+      const ctrl = document.getElementById('dynamic-controls');
+
+      if (id === 'p2p_multi') {
+        setCamera(new THREE.Vector3(0, 8.5, 13));
+        sceneState = { mode: 'p2p' };
+
+        const rebuild = () => {
+          clearScene();
+          ctrl.innerHTML = '';
+
+          const sub = document.createElement('div');
+          sub.className = 'sub-selector';
+          sub.appendChild(makeBtn('🔗 Ponto-a-Ponto', `sub-btn ${sceneState.mode === 'p2p' ? 'active' : ''}`, () => {
+            sceneState.mode = 'p2p'; logEvent('Conexão Ponto-a-Ponto: Enlace físico dedicado entre dois roteadores.', 'success'); rebuild();
+          }));
+          sub.appendChild(makeBtn('📢 Multiponto', `sub-btn ${sceneState.mode === 'multi' ? 'active-warn' : ''}`, () => {
+            sceneState.mode = 'multi'; logEvent('Conexão Multiponto: Várias estações compartilham o mesmo meio físico.', 'warn'); rebuild();
+          }));
+          ctrl.appendChild(sub);
+
+          if (sceneState.mode === 'p2p') {
+            const r1 = createRouter('Roteador A'); r1.position.set(-4.2, 0, 0);
+            const r2 = createRouter('Roteador B'); r2.position.set(4.2, 0, 0);
+            worldGroup.add(r1, r2);
+            const link = createLink(new THREE.Vector3(-4.2, 0.35, 0), new THREE.Vector3(4.2, 0.35, 0), { color: 0x22c55e, radius: 0.085 });
+
+            ctrl.appendChild(makeRow(makeBtn('⚡ Enviar Pacotes Dedicados (Sem Colisão)', 'ctrl-btn primary', () => {
+              logEvent('Ponto-a-Ponto: Tráfego bidirecional limpo e exclusivo entre A e B, sem colisões!', 'success');
+              spawnPacket(link.curve, { color: 0x22c55e, speed: 1.0 });
+              spawnPacket(link.curve, { color: 0x38bdf8, speed: 1.0, reverse: true });
+            })));
+          } else {
+            const bus = createLink(new THREE.Vector3(-5.2, 0.3, 0), new THREE.Vector3(5.2, 0.3, 0), { color: 0xf59e0b, radius: 0.085 });
+            [-4, -1.3, 1.3, 4].forEach((x, i) => {
+              const pc = createPC(`Nó ${i + 1}`, 0xf59e0b); pc.position.set(x, 0, 2.5); worldGroup.add(pc);
+              createLink(new THREE.Vector3(x, 0.3, 0), new THREE.Vector3(x, 0.3, 2.5), { color: 0x64748b });
+            });
+
+            ctrl.appendChild(makeRow(
+              makeBtn('📢 Broadcast no Meio', 'ctrl-btn primary', () => {
+                logEvent('Multiponto: Difusão (broadcast) compartilhada por todos os nós.', 'warn');
+                spawnPacket(bus.curve, { color: 0xf59e0b, speed: 0.95 });
+              }),
+              makeBtn('💥 Simular Colisão', 'ctrl-btn danger', () => {
+                logEvent('💥 Multiponto: Dois nós transmitiram juntos no meio compartilhado → Colisão!', 'danger');
+                const cL = new THREE.LineCurve3(new THREE.Vector3(-4, 0.3, 0), new THREE.Vector3(0, 0.3, 0));
+                const cR = new THREE.LineCurve3(new THREE.Vector3(4, 0.3, 0), new THREE.Vector3(0, 0.3, 0));
+                spawnPacket(cL, { color: 0x38bdf8, speed: 1.1 });
+                spawnPacket(cR, { color: 0x22c55e, speed: 1.1, onArrive: () => spawnBurst(new THREE.Vector3(0, 0.35, 0), 0xef4444) });
+              })
+            ));
+          }
+        };
+        rebuild();
+      }
+
+      else if (id === 'p2p_cs') {
+        setCamera(new THREE.Vector3(0, 9.5, 13.8));
+        sceneState = { mode: 'p2p', peerDown: false, serverDown: false };
+
+        const rebuild = () => {
+          clearScene();
+          ctrl.innerHTML = '';
+
+          const sub = document.createElement('div');
+          sub.className = 'sub-selector';
+          sub.appendChild(makeBtn('🔄 Arquitetura P2P', `sub-btn ${sceneState.mode === 'p2p' ? 'active' : ''}`, () => {
+            sceneState.mode = 'p2p'; logEvent('Arquitetura P2P: Sem servidor dedicado — cada nó é cliente e servidor.', 'purple'); rebuild();
+          }));
+          sub.appendChild(makeBtn('🖥 Cliente-Servidor', `sub-btn ${sceneState.mode === 'cs' ? 'active' : ''}`, () => {
+            sceneState.mode = 'cs'; logEvent('Arquitetura Cliente-Servidor: Centralizada em servidor dedicado.', 'info'); rebuild();
+          }));
+          ctrl.appendChild(sub);
+
+          if (sceneState.mode === 'p2p') {
+            const pts = [];
+            for (let i = 0; i < 5; i++) {
+              const ang = (i * Math.PI * 2) / 5 - Math.PI / 2;
+              pts.push(new THREE.Vector3(Math.cos(ang) * 4.5, 0, Math.sin(ang) * 4.5));
+            }
+            pts.forEach((p, i) => {
+              const down = sceneState.peerDown && i === 0;
+              const pc = createPC(down ? 'Peer 1 (OFF)' : `Peer ${i + 1} (Cli/Srv)`, 0xa855f7, null, down);
+              pc.position.copy(p);
+              worldGroup.add(pc);
+            });
+            const links = [];
+            for (let i = 0; i < 5; i++) {
+              for (let j = i + 1; j < 5; j++) {
+                const dead = sceneState.peerDown && (i === 0 || j === 0);
+                const l = createLink(pts[i].clone().setY(0.35), pts[j].clone().setY(0.35), { color: dead ? 0xef4444 : 0xa855f7, radius: 0.038, dashed: dead });
+                if (!dead) links.push(l);
+              }
+            }
+
+            ctrl.appendChild(makeRow(
+              makeBtn('🔄 Trocar Fragmentos (BitTorrent)', 'ctrl-btn primary', () => {
+                logEvent(sceneState.peerDown
+                  ? '✅ P2P resiliente: Peer 1 desconectado, mas os outros 4 peers continuam trocando fragmentos!'
+                  : '🔄 P2P (BitTorrent): Múltiplos fragmentos trocados diretamente entre todos os peers.', 'purple');
+                links.forEach((l, idx) => spawnPacket(l.curve, { color: idx % 2 === 0 ? 0xa855f7 : 0x38bdf8, speed: 0.9, reverse: idx % 2 === 1 }));
+              }),
+              makeBtn(sceneState.peerDown ? '✅ Reconectar Peer 1' : '🔌 Desconectar 1 Peer', `ctrl-btn warn ${sceneState.peerDown ? 'active' : ''}`, () => {
+                sceneState.peerDown = !sceneState.peerDown; rebuild();
+              })
+            ));
+          } else {
+            const srv = createServer(sceneState.serverDown ? '❌ Servidor OFF' : 'Servidor Dedicado (Web/AD)', 0x38bdf8, null, sceneState.serverDown);
+            worldGroup.add(srv);
+            const links = [];
+            for (let i = 0; i < 4; i++) {
+              const ang = (i * Math.PI * 2) / 4 + Math.PI / 4;
+              const p = new THREE.Vector3(Math.cos(ang) * 4.8, 0, Math.sin(ang) * 4.8);
+              const pc = createPC(`Cliente ${i + 1}`, 0x22c55e); pc.position.copy(p); worldGroup.add(pc);
+              links.push(createLink(new THREE.Vector3(0, 0.5, 0), new THREE.Vector3(p.x, 0.35, p.z), { color: sceneState.serverDown ? 0xef4444 : 0x38bdf8, dashed: sceneState.serverDown }));
+            }
+
+            ctrl.appendChild(makeRow(
+              makeBtn('📨 Requisição → Resposta', 'ctrl-btn primary', () => {
+                if (sceneState.serverDown) {
+                  logEvent('❌ SERVIDOR FORA DO AR: Todos os clientes perderam acesso ao serviço!', 'danger');
+                  spawnBurst(new THREE.Vector3(0, 1.0, 0), 0xef4444);
+                  return;
+                }
+                logEvent('🖥 Cliente-Servidor: Clientes enviam requisições e Servidor dedicado devolve as respostas.', 'info');
+                links.forEach(l => spawnPacket(l.curve, { color: 0x22c55e, speed: 1.0, reverse: true, onArrive: () => spawnPacket(l.curve, { color: 0x38bdf8, speed: 1.0 }) }));
+              }),
+              makeBtn(sceneState.serverDown ? '🔧 Religar Servidor' : '💥 Queda do Servidor', `ctrl-btn danger ${sceneState.serverDown ? 'active' : ''}`, () => {
+                sceneState.serverDown = !sceneState.serverDown;
+                logEvent(sceneState.serverDown ? '❌ Servidor central caiu — serviço indisponível para todos os clientes!' : '✅ Servidor restabelecido.', sceneState.serverDown ? 'danger' : 'success');
+                rebuild();
+              })
+            ));
+          }
+        };
+        rebuild();
+      }
+    }
+
+    // =========================================================================
+    // 10. MÓDULO 4: CONTROLE DE ACESSO AO MEIO (CSMA/CD & CSMA/CA)
+    // =========================================================================
+    function buildAccessScene(id) {
+      const ctrl = document.getElementById('dynamic-controls');
+      ctrl.innerHTML = '';
+
+      if (id === 'csmacd') {
+        setCamera(new THREE.Vector3(0, 8.5, 13.5));
+        const cable = createLink(new THREE.Vector3(-5.5, 0.3, 0), new THREE.Vector3(5.5, 0.3, 0), { color: 0x38bdf8, radius: 0.085 });
+        const pcA = createPC('PC A (802.3)', 0x38bdf8); pcA.position.set(-4.2, 0, 2.5);
+        const pcB = createPC('PC B (802.3)', 0x22c55e); pcB.position.set(4.2, 0, 2.5);
+        const pcC = createPC('PC C', 0x94a3b8); pcC.position.set(-1.5, 0, -2.5);
+        const pcD = createPC('PC D', 0x94a3b8); pcD.position.set(1.5, 0, -2.5);
+        worldGroup.add(pcA, pcB, pcC, pcD);
+
+        [[-4.2, 2.5], [4.2, 2.5], [-1.5, -2.5], [1.5, -2.5]].forEach(([x, z]) => {
+          createLink(new THREE.Vector3(x, 0.3, 0), new THREE.Vector3(x, 0.3, z), { color: 0x64748b });
+        });
+
+        const lblA = addLabel(pcA, '', 2.1, 'badge-warn'); lblA.el.style.display = 'none';
+        const lblB = addLabel(pcB, '', 2.1, 'badge-warn'); lblB.el.style.display = 'none';
+
+        ctrl.appendChild(makeRow(
+          makeBtn('✅ Transmissão Normal (Meio Livre)', 'ctrl-btn primary', () => {
+            lblA.el.style.display = 'none'; lblB.el.style.display = 'none';
+            logEvent('CSMA/CD: PC A escutou meio livre (Listen While Talk) e transmitiu sem colisão.', 'success');
+            spawnPacket(cable.curve, { color: 0x22c55e, speed: 0.9 });
+          }),
+          makeBtn('💥 Forçar Colisão (JAM + Backoff)', 'ctrl-btn danger', () => {
+            logEvent('⚡ Listen While Talk: PC A e PC B transmitiram simultaneamente no meio...', 'warn');
+            const cA = new THREE.LineCurve3(new THREE.Vector3(-4.2, 0.3, 0), new THREE.Vector3(0, 0.3, 0));
+            const cB = new THREE.LineCurve3(new THREE.Vector3(4.2, 0.3, 0), new THREE.Vector3(0, 0.3, 0));
+            spawnPacket(cA, { color: 0x38bdf8, speed: 1.1 });
+            spawnPacket(cB, {
+              color: 0x22c55e, speed: 1.1,
+              onArrive: () => {
+                spawnBurst(new THREE.Vector3(0, 0.35, 0), 0xef4444);
+                spawnWave(new THREE.Vector3(0, 0.35, 0), { color: 0xef4444, maxRadius: 6.5, speed: 5.5 });
+                logEvent('💥 COLISÃO DETECTADA! Interrompendo envio e disparando SINAL JAM para todos os nós!', 'danger');
+                addTimer(() => {
+                  lblA.el.style.display = 'block'; lblA.el.textContent = '⏱ Backoff: 1.1s';
+                  lblB.el.style.display = 'block'; lblB.el.textContent = '⏱ Backoff: 2.7s';
+                  logEvent('⏳ BACKOFF ALEATÓRIO: PC A sorteou 1.1s e PC B sorteou 2.7s.', 'warn');
+                  addTimer(() => {
+                    lblA.el.style.display = 'none';
+                    logEvent('✅ PC A retransmitiu primeiro após o Backoff com sucesso!', 'success');
+                    spawnPacket(cable.curve, { color: 0x38bdf8, speed: 0.95 });
+                    addTimer(() => { lblB.el.style.display = 'none'; }, 1400);
+                  }, 1300);
+                }, 900);
+              }
+            });
+          })
+        ));
+        logEvent('CSMA/CD (IEEE 802.3): Detecta colisões em Ethernet cabeada (JAM + Backoff).', 'info');
+      }
+
+      else if (id === 'csmaca') {
+        setCamera(new THREE.Vector3(0, 8.5, 13));
+        worldGroup.add(createAccessPoint('Access Point (Wi-Fi 802.11)'));
+        const st1 = createLaptop('Notebook 1', 0x38bdf8); st1.position.set(-4.5, 0, 2.2);
+        const st2 = createPhone('Smartphone', 0x94a3b8); st2.position.set(4.5, 0, 2.2);
+        const st3 = createLaptop('Tablet', 0x94a3b8); st3.position.set(0, 0, -3.5);
+        worldGroup.add(st1, st2, st3);
+
+        const l1 = createLink(new THREE.Vector3(-4.5, 0.35, 2.2), new THREE.Vector3(0, 0.35, 0), { color: 0x38bdf8, dashed: true });
+        const nav2 = addLabel(st2, '⏸ NAV: Aguardando canal', 1.5, 'badge-warn'); nav2.el.style.display = 'none';
+        const nav3 = addLabel(st3, '⏸ NAV: Aguardando canal', 1.6, 'badge-warn'); nav3.el.style.display = 'none';
+
+        ctrl.appendChild(makeRow(
+          makeBtn('📡 Reservar Canal (RTS/CTS/NAV)', 'ctrl-btn primary', () => {
+            logEvent('1️⃣ CSMA/CA: Notebook 1 verifica meio livre e envia aviso prévio (RTS/CTS/NAV) reservando o canal...', 'warn');
+            spawnWave(new THREE.Vector3(-4.5, 0.35, 2.2), { color: 0xf59e0b, maxRadius: 7.5, speed: 4.5 });
+            nav2.el.style.display = 'block'; nav3.el.style.display = 'block';
+            addTimer(() => {
+              logEvent('2️⃣ Canal reservado! Demais dispositivos silenciados (NAV). Enviando dados sem colisão...', 'info');
+              spawnPacket(l1.curve, {
+                color: 0x38bdf8, speed: 0.9,
+                onArrive: () => {
+                  logEvent('3️⃣ Access Point recebeu sem colisão e respondeu ACK verde!', 'success');
+                  spawnPacket(l1.curve, { color: 0x22c55e, speed: 1.2, reverse: true, onArrive: () => { nav2.el.style.display = 'none'; nav3.el.style.display = 'none'; } });
+                }
+              });
+            }, 950);
+          }),
+          makeBtn('⏸ Tentar Envio Concorrente', 'ctrl-btn warn', () => {
+            nav2.el.style.display = 'block';
+            logEvent('⏸ Smartphone detectou NAV ativo (canal reservado) e adiou a transmissão, evitando colisão!', 'warn');
+            addTimer(() => { nav2.el.style.display = 'none'; }, 2200);
+          })
+        ));
+        logEvent('CSMA/CA (IEEE 802.11): Evita colisões no ar usando aviso prévio/reserva de canal.', 'info');
+      }
+    }
+
+    // =========================================================================
+    // 11. NAVEGAÇÃO DE MÓDULOS, CONCEITOS E EVENTOS GLOBAIS
+    // =========================================================================
+    const modTabsEl = document.getElementById('module-tabs');
+    const conceptGrid = document.getElementById('concept-grid');
+
+    MODULES.forEach(m => {
+      const btn = makeBtn(m.label, 'mod-tab', () => selectModule(m.id));
+      btn.dataset.mod = m.id;
+      modTabsEl.appendChild(btn);
+    });
+
+    function updateInfoCard(item) {
+      document.getElementById('info-title').textContent = item.title;
+      document.getElementById('info-badge').textContent = item.badge;
+      document.getElementById('info-def').textContent = item.def;
+      document.getElementById('info-key').textContent = item.key;
+      document.getElementById('info-ex').textContent = item.ex;
+      document.getElementById('info-trap').textContent = item.trap;
+    }
+
+    function selectConcept(conceptId) {
+      currentConcept = conceptId;
+      const list = DATA[currentModule];
+      const item = list.find(x => x.id === conceptId) || list[0];
+
+      document.querySelectorAll('.concept-btn').forEach(b => b.classList.toggle('active', b.dataset.id === item.id));
+
+      sceneState = {}; // Resetar estado SOMENTE ao trocar de conceito
+      clearScene();
+      updateInfoCard(item);
+
+      if (currentModule === 'classificacoes') buildClassificationScene(item.id);
+      else if (currentModule === 'topologias') buildTopologyScene(item.id);
+      else if (currentModule === 'conexoes') buildConnectionScene(item.id);
+      else if (currentModule === 'acesso') buildAccessScene(item.id);
+    }
+
+    function selectModule(mod) {
+      currentModule = mod;
+      document.querySelectorAll('.mod-tab').forEach(t => t.classList.toggle('active', t.dataset.mod === mod));
+      conceptGrid.innerHTML = '';
+      DATA[mod].forEach(item => {
+        const b = makeBtn(item.short, 'concept-btn', () => selectConcept(item.id));
+        b.dataset.id = item.id;
+        conceptGrid.appendChild(b);
+      });
+      selectConcept(DATA[mod][0].id);
+    }
+
+    document.getElementById('toggle-panel-btn').addEventListener('click', () => document.body.classList.toggle('panel-collapsed'));
+    document.getElementById('btn-reset-cam').addEventListener('click', () => { camera.position.copy(defaultCamPos); controls.target.copy(defaultCamTarget); controls.update(); });
+    document.getElementById('btn-reset-scene').addEventListener('click', () => selectConcept(currentConcept));
+
+    document.getElementById('btn-pause').addEventListener('click', (e) => {
+      isPaused = !isPaused;
+      e.currentTarget.textContent = isPaused ? '▶ Retomar' : '⏸ Pausar';
+      e.currentTarget.classList.toggle('warn', isPaused);
+    });
+
+    document.getElementById('btn-labels').addEventListener('click', (e) => {
+      showLabels = !showLabels;
+      labelsLayer.style.display = showLabels ? 'block' : 'none';
+      e.currentTarget.classList.toggle('toggle-on', showLabels);
+    });
+
+    document.getElementById('speed-slider').addEventListener('input', (e) => {
+      simSpeed = parseFloat(e.target.value);
+      document.getElementById('speed-val').textContent = `${simSpeed.toFixed(2).replace(/\.00$/, '.0')}x`;
+    });
+
+    renderer.domElement.addEventListener('pointermove', (e) => {
+      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(interactables, false);
+      if (hits.length > 0 && hits[0].object.userData.meta) {
+        const m = hits[0].object.userData.meta;
+        document.getElementById('tt-title').textContent = m.title;
+        document.getElementById('tt-role').textContent = m.role;
+        document.getElementById('tt-desc').textContent = m.desc;
+        tooltipEl.style.display = 'block';
+        tooltipEl.style.left = `${Math.min(e.clientX + 16, window.innerWidth - 285)}px`;
+        tooltipEl.style.top = `${Math.min(e.clientY + 16, window.innerHeight - 120)}px`;
+        renderer.domElement.style.cursor = 'pointer';
+      } else {
+        tooltipEl.style.display = 'none';
+        renderer.domElement.style.cursor = 'grab';
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // =========================================================================
+    // 12. LOOP DE ANIMAÇÃO
+    // =========================================================================
+    const clock = new THREE.Clock();
+    const tmpVec = new THREE.Vector3();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = isPaused ? 0 : Math.min(clock.getDelta(), 0.05) * simSpeed;
+      controls.update();
+
+      if (dt > 0) {
+        for (let i = packets.length - 1; i >= 0; i--) {
+          const p = packets[i];
+          p.t += dt * p.speed * p.dir;
+          if ((p.dir > 0 && p.t >= 1) || (p.dir < 0 && p.t <= 0)) {
+            worldGroup.remove(p.mesh);
+            disposeObject(p.mesh);
+            packets.splice(i, 1);
+            if (p.onArrive) p.onArrive();
+          } else {
+            p.mesh.position.copy(p.curve.getPoint(Math.max(0, Math.min(1, p.t))));
+          }
+        }
+
+        for (let i = waves.length - 1; i >= 0; i--) {
+          const w = waves[i];
+          w.radius += dt * w.speed;
+          const s = w.radius / 0.2;
+          w.mesh.scale.set(s, s, 1);
+          w.mesh.material.opacity = Math.max(0, 1 - w.radius / w.maxRadius);
+          if (w.radius >= w.maxRadius) {
+            worldGroup.remove(w.mesh);
+            disposeObject(w.mesh);
+            waves.splice(i, 1);
+          }
+        }
+
+        animCallbacks.forEach(cb => cb(dt));
+      }
+
+      if (showLabels) {
+        for (const item of sceneLabels) {
+          item.obj.getWorldPosition(tmpVec);
+          tmpVec.y += item.offsetY;
+          tmpVec.project(camera);
+          if (tmpVec.z > 1) {
+            item.el.style.opacity = '0';
+          } else {
+            item.el.style.left = `${(tmpVec.x * 0.5 + 0.5) * window.innerWidth}px`;
+            item.el.style.top = `${(-tmpVec.y * 0.5 + 0.5) * window.innerHeight}px`;
+            item.el.style.opacity = '1';
+          }
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('load', () => {
+      selectModule('classificacoes');
+      animate();
+    });
+  </script>
+</body>
+</html>
